@@ -18,10 +18,9 @@ RawTimeInterface::Status Stm32RawTime::now() {
     return Status::OP_OK;
 }
 
-RawTimeInterface::Status Stm32RawTime::getTimeInterval(const Os::RawTime& other,
+RawTimeInterface::Status Stm32RawTime::getTimeInterval(const RawTimeInterface& other,
                                                         Fw::TimeInterval& interval) const {
-    const std::uint64_t otherMicroseconds =
-        static_cast<Stm32RawTimeHandle*>(const_cast<Os::RawTime&>(other).getHandle())->m_microseconds;
+    const std::uint64_t otherMicroseconds = static_cast<const Stm32RawTime&>(other).m_handle.m_microseconds;
     const std::uint64_t elapsedMicroseconds = this->m_handle.m_microseconds - otherMicroseconds;
     interval.set(static_cast<U32>(elapsedMicroseconds / 1000000ULL),
                  static_cast<U32>(elapsedMicroseconds % 1000000ULL));

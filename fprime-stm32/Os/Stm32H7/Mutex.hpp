@@ -5,7 +5,7 @@
 #ifndef FPRIME_STM32_OS_MUTEX_HPP
 #define FPRIME_STM32_OS_MUTEX_HPP
 
-#include <Os/Mutex.hpp>
+#include <Os/Interfaces/MutexInterface.hpp>
 
 namespace Os {
 namespace Stm32 {
