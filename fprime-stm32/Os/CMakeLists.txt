@@ -8,3 +8,6 @@
 
 add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/Stm32H7")
 add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/Stm32F4")
+if (BUILD_TESTING AND FPRIME_PLATFORM MATCHES "^(Linux|Darwin)$")
+    add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/test")
+endif()

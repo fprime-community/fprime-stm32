@@ -10,10 +10,16 @@ The implementation is designed for a bare-metal cyclic executive:
 - `Os::Task` is cooperative and creates no thread.
 - `Os::Mutex` provides bounded critical sections by preserving and restoring
   Cortex-M7 `PRIMASK`.
+- `Os::ConditionVariable` uses the framework stub because the cooperative
+  scheduler cannot block waiting for a notification.
 - `Os::Queue` is a fixed-depth, interrupt-safe FIFO allocated during startup.
 - `Os::RawTime` provides a race-safe microsecond clock from a free-running TIM2
   counter and overflow interrupt.
 - DMA buffers are placed in DMA-accessible AXI SRAM rather than DTCM.
+
+The OSAL implementations require F Prime's compile-time OSAL selection API.
+The host-native `Stm32H7RawTimeTest` and `Stm32F4RawTimeTest` unit tests exercise
+both RawTime implementations with a simulated TIM2 clock.
 
 ## Supported hardware
 

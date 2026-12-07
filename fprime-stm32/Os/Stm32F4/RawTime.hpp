@@ -5,7 +5,7 @@
 #ifndef FPRIME_STM32_OS_RAWTIME_HPP
 #define FPRIME_STM32_OS_RAWTIME_HPP
 
-#include <Os/RawTime.hpp>
+#include <Os/Interfaces/RawTimeInterface.hpp>
 #include <cstdint>
 
 namespace Os {
@@ -21,11 +21,12 @@ struct Stm32RawTimeHandle : public RawTimeHandle {
 class Stm32RawTime final : public RawTimeInterface {
   public:
     Stm32RawTime() = default;
+    explicit Stm32RawTime(RawTimeSource source) { (void)source; }
     ~Stm32RawTime() override = default;
 
     RawTimeHandle* getHandle() override;
     Status now() override;
-    Status getTimeInterval(const Os::RawTime& other, Fw::TimeInterval& interval) const override;
+    Status getTimeInterval(const RawTimeInterface& other, Fw::TimeInterval& interval) const override;
     Fw::SerializeStatus serializeTo(Fw::SerialBufferBase& buffer,
                                     Fw::Endianness mode = Fw::Endianness::BIG) const override;
     Fw::SerializeStatus deserializeFrom(Fw::SerialBufferBase& buffer,

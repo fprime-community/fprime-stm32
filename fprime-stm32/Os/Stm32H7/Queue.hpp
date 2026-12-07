@@ -26,7 +26,7 @@
 #ifndef FPRIME_STM32_OS_QUEUE_HPP
 #define FPRIME_STM32_OS_QUEUE_HPP
 
-#include <Os/Queue.hpp>
+#include <Os/Interfaces/QueueInterface.hpp>
 
 namespace Os {
 namespace Stm32 {

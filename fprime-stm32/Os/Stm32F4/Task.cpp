@@ -3,7 +3,6 @@
 // \brief Cooperative STM32F4 implementation of Os::Task
 // ======================================================================
 #include <Fw/Types/Assert.hpp>
-#include <Os/Task.hpp>
 #include "Task.hpp"
 
 namespace Os {

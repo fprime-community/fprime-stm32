@@ -5,7 +5,7 @@
 #ifndef FPRIME_STM32_OS_TASK_HPP
 #define FPRIME_STM32_OS_TASK_HPP
 
-#include <Os/Task.hpp>
+#include <Os/Interfaces/TaskInterface.hpp>
 #include <fprime-baremetal/Os/Baremetal/Task.hpp>
 
 namespace Os {
