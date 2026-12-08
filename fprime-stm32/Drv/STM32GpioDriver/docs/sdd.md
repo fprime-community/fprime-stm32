@@ -2,7 +2,7 @@
 
 ## 1. Introduction
 
-`Stm32GpioDriver` is a bare-metal implementation of the [`Drv.Gpio`](../../../../../fprime/Drv/Interfaces/Gpio.fpp) interface for the STM32H7. Each instance owns exactly one GPIO line, configured once as either a push-pull output or a floating input via `open()`. Unlike [`Drv::LinuxGpioDriver`](../../../../../fprime/Drv/LinuxGpioDriver/docs/sdd.md), there is no character-device/ioctl layer and no interrupt-detection thread: `gpioWrite`/`gpioRead` are synchronous ports that call `HAL_GPIO_WritePin()`/`HAL_GPIO_ReadPin()` directly on the caller's thread, and `gpioInterrupt` is left unconnected (EXTI/NVIC-based interrupt support, if ever needed, belongs in a separate ISR-latch-and-poll design, not a polling thread — bare-metal execution here has none).
+`Stm32GpioDriver` is a bare-metal implementation of the [`Drv.Gpio`](https://github.com/nasa/fprime/blob/devel/Drv/Interfaces/Gpio.fpp) interface for the STM32H7. Each instance owns exactly one GPIO line, configured once as either a push-pull output or a floating input via `open()`. Unlike [`Drv::LinuxGpioDriver`](https://github.com/nasa/fprime/blob/devel/Drv/LinuxGpioDriver/docs/sdd.md), there is no character-device/ioctl layer and no interrupt-detection thread: `gpioWrite`/`gpioRead` are synchronous ports that call `HAL_GPIO_WritePin()`/`HAL_GPIO_ReadPin()` directly on the caller's thread, and `gpioInterrupt` is left unconnected (EXTI/NVIC-based interrupt support, if ever needed, belongs in a separate ISR-latch-and-poll design, not a polling thread — bare-metal execution here has none).
 
 ## 2. Requirements
 

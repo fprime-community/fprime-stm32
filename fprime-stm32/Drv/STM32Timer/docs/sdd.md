@@ -2,11 +2,11 @@
 
 ## 1. Introduction
 
-`STM32Timer` is the periodic hardware tick source that drives the bare-metal cyclic executive's rate groups. It implements the [`Drv.Tick`](../../../../../fprime/Drv/Interfaces/Tick.fpp) interface using a selectable TIM peripheral's **channel 2** in output-compare "frozen" mode (`TIM_OCMODE_TIMING`) — on TIM2, a second, independent channel layered on the *same* free-running TIM2 counter that `Os::RawTime` already uses (see `FprimeStm32BaremetalReference/Hardware/config/src/tim2_clock.cpp`). It never touches the selected timer's base counter, `ARR`, or the update/overflow interrupt any other code may depend on (e.g. `Os::RawTime` on TIM2), so the two coexist without interference.
+`STM32Timer` is the periodic hardware tick source that drives the bare-metal cyclic executive's rate groups. It implements the [`Drv.Tick`](https://github.com/nasa/fprime/blob/devel/Drv/Interfaces/Tick.fpp) interface using a selectable TIM peripheral's **channel 2** in output-compare "frozen" mode (`TIM_OCMODE_TIMING`) — on TIM2, a second, independent channel layered on the *same* free-running TIM2 counter that `Os::RawTime` already uses (see `FprimeStm32BaremetalReference/Hardware/config/src/tim2_clock.cpp`). It never touches the selected timer's base counter, `ARR`, or the update/overflow interrupt any other code may depend on (e.g. `Os::RawTime` on TIM2), so the two coexist without interference.
 
-Which TIM instance is used is selected per `open()` call (see §4.2) and must be enabled in [`Stm32Config.hpp`](../../config/Stm32Config.hpp) via its `TIMn_INSTANCE` macro, matching the peripheral actually configured in the project's `.ioc` — see §5 for the enable/select convention shared with `Stm32UartDriver`/`Stm32I2cDriver`.
+Which TIM instance is used is selected per `open()` call (see §4.2) and must be enabled in [`Stm32Config.hpp`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/config/Stm32Config.hpp) via its `TIMn_INSTANCE` macro, matching the peripheral actually configured in the project's `.ioc` — see §5 for the enable/select convention shared with `Stm32UartDriver`/`Stm32I2cDriver`.
 
-This replaces software-polling `HAL_GetTick()` to detect elapsed milliseconds (the previous approach in `Main.cpp`) with a real hardware-interrupt-driven tick, matching the same ISR-latches-a-flag/poll-drains-it pattern already used by [`Stm32::Stm32UartDriver`](../../STM32UartDriver/docs/sdd.md).
+This replaces software-polling `HAL_GetTick()` to detect elapsed milliseconds (the previous approach in `Main.cpp`) with a real hardware-interrupt-driven tick, matching the same ISR-latches-a-flag/poll-drains-it pattern already used by [`Stm32::Stm32UartDriver`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/STM32UartDriver/docs/sdd.md).
 
 ## 2. Assumptions
 

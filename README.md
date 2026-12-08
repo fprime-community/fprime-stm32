@@ -100,11 +100,11 @@ model, `open()` signature, and known limitations:
 
 | Driver | SDD |
 | --- | --- |
-| `Stm32GpioDriver` | [`fprime-stm32/Drv/STM32GpioDriver/docs/sdd.md`](fprime-stm32/Drv/STM32GpioDriver/docs/sdd.md) |
-| `STM32Timer` | [`fprime-stm32/Drv/STM32Timer/docs/sdd.md`](fprime-stm32/Drv/STM32Timer/docs/sdd.md) |
-| `Stm32UartDriver` | [`fprime-stm32/Drv/STM32UartDriver/docs/sdd.md`](fprime-stm32/Drv/STM32UartDriver/docs/sdd.md) |
-| `Stm32I2cDriver` | [`fprime-stm32/Drv/STM32I2cDriver/docs/sdd.md`](fprime-stm32/Drv/STM32I2cDriver/docs/sdd.md) |
-| `Stm32SpiDriver` | [`fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md`](fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md) |
+| `Stm32GpioDriver` | [`fprime-stm32/Drv/STM32GpioDriver/docs/sdd.md`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/STM32GpioDriver/docs/sdd.md) |
+| `STM32Timer` | [`fprime-stm32/Drv/STM32Timer/docs/sdd.md`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/STM32Timer/docs/sdd.md) |
+| `Stm32UartDriver` | [`fprime-stm32/Drv/STM32UartDriver/docs/sdd.md`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/STM32UartDriver/docs/sdd.md) |
+| `Stm32I2cDriver` | [`fprime-stm32/Drv/STM32I2cDriver/docs/sdd.md`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/STM32I2cDriver/docs/sdd.md) |
+| `Stm32SpiDriver` | [`fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md) |
 
 The SPI SDD's §3.7 is the single place the DMA-buffer-placement rule
 (`Stm32::AssertDmaSafe`, which RAM regions are legal, and why DTCM is not) is
@@ -493,7 +493,7 @@ boards but not yet CubeMX-configured), the chip-select pin using the same
 per-transaction watchdog (default 10 ms, matching `Stm32I2cDriver`'s
 convention), and the transfer mode (default `POLLED`). It follows the same
 `Common`/`Real`/`Stub` HAL boundary convention as every other driver here —
-see [`Stm32SpiDriver`'s own `docs/sdd.md`](fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md)
+see [`Stm32SpiDriver`'s own `docs/sdd.md`](https://github.com/fprime-community/fprime-stm32/blob/devel/fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md)
 for the full design, including why the async port pair is hand-declared
 rather than imported from `Drv.AsyncGuardedSpi` (a port-name collision with
 `Drv.Spi`), the DMA-buffer-placement rule, and the shared-bus characteristics
