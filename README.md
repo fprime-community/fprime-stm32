@@ -60,26 +60,56 @@ it, and resets the board. Make sure the image matches the connected target.
 
 ## Contents
 
-- `Os/Stm32H7`: STM32H7 bare-metal delegates for Task, Mutex, Queue, and RawTime
-- `Drv/STM32GpioDriver`: passive GPIO input/output driver
-- `Drv/STM32Timer`: channel-2 output-compare tick driver, instance-selectable
-  (`Stm32::TimerInstance::Tim1`/`Tim2`/`Tim3`/`Tim4`/`...`) via `open()`
-- `Drv/STM32UartDriver`: USART1 DMA-backed byte-stream driver
-- `Drv/STM32I2cDriver`: blocking/polled I2C master driver (`Drv.I2c`)
-- `Drv/STM32SpiDriver`: blocking/polled SPI master driver (`Drv.Spi`), no
-  DMA/interrupts, multi-instance-safe (different bus + chip-select per instance)
-- `Drv/config`: driver-tuning headers (e.g. `UartDriverConfig.hpp`) and
+Everything below lives under `fprime-stm32/` (the library's own nested root),
+except `cmake/` and `tools/`, which sit at the repository top level.
+
+- `fprime-stm32/Os/Stm32H7`: STM32H7 bare-metal delegates for Task, Mutex,
+  Queue, and RawTime (plus `Os/Stm32F4` for the F4 family)
+- `fprime-stm32/Drv/STM32GpioDriver`: passive GPIO input/output driver
+- `fprime-stm32/Drv/STM32Timer`: channel-2 output-compare tick driver,
+  instance-selectable (`Stm32::TimerInstance::Tim1`/`Tim2`/`Tim3`/`...`) via
+  `open()`
+- `fprime-stm32/Drv/STM32UartDriver`: DMA-backed (or, per instance, polled)
+  byte-stream driver, instance-selectable via `Stm32::UsartInstance`
+- `fprime-stm32/Drv/STM32I2cDriver`: I2C master driver (`Drv.I2c` plus a
+  hand-declared async port set), POLLED or DMA per instance
+- `fprime-stm32/Drv/STM32SpiDriver`: SPI master driver (`Drv.Spi` plus a
+  hand-declared async port pair), POLLED or DMA per instance,
+  multi-instance-safe (different bus and/or chip-select per instance)
+- `fprime-stm32/Drv/config`: driver-tuning headers (`UartDriverConfig.hpp`),
+  the shared `Stm32TransferMode.hpp` POLLED/DMA selector, and
   `Stm32Config.hpp`, the per-peripheral-instance enable/disable switchboard
-  used by every driver below (see "Enabling and selecting peripheral
+  used by every driver above (see "Enabling and selecting peripheral
   instances")
-- `Allocator`: fixed-pool bootstrap allocator + newlib `--wrap` traps
-  enforcing the no-heap-after-bootstrap rule -- fully hardware-agnostic, so
-  every project gets it without hand-rolling one
-- `Core/CortexM7`: ARM-core-level helpers (D-cache maintenance and the
-  DMA-safe-buffer assertion), grouped by core rather than by ST family since
-  they only depend on which Cortex-M core is in use. The next family added
-  (e.g. STM32F4, Cortex-M4) needs its own `Core/CortexM4` with the same
-  function names and no-op bodies -- see "Adding a new chip family" below.
+- `fprime-stm32/Allocator`: fixed-pool bootstrap allocator + newlib `--wrap`
+  traps enforcing the no-heap-after-bootstrap rule -- fully
+  hardware-agnostic, so every project gets it without hand-rolling one
+- `fprime-stm32/Core/CortexM7`: ARM-core-level helpers (D-cache maintenance
+  and the `Stm32::AssertDmaSafe` DMA-safe-buffer assertion), grouped by core
+  rather than by ST family since they only depend on which Cortex-M core is
+  in use. The next family added (e.g. STM32F4, Cortex-M4) needs its own
+  `Core/CortexM4` with the same function names and no-op bodies -- see
+  "Adding a new chip family" below.
+- `fprime-stm32/Templates`: starter `Hardware/` trees for new stm32h7/stm32f4
+  projects
+
+### Driver design documents
+
+Each driver carries its own SDD with the authoritative port/event/telemetry
+model, `open()` signature, and known limitations:
+
+| Driver | SDD |
+| --- | --- |
+| `Stm32GpioDriver` | [`fprime-stm32/Drv/STM32GpioDriver/docs/sdd.md`](fprime-stm32/Drv/STM32GpioDriver/docs/sdd.md) |
+| `STM32Timer` | [`fprime-stm32/Drv/STM32Timer/docs/sdd.md`](fprime-stm32/Drv/STM32Timer/docs/sdd.md) |
+| `Stm32UartDriver` | [`fprime-stm32/Drv/STM32UartDriver/docs/sdd.md`](fprime-stm32/Drv/STM32UartDriver/docs/sdd.md) |
+| `Stm32I2cDriver` | [`fprime-stm32/Drv/STM32I2cDriver/docs/sdd.md`](fprime-stm32/Drv/STM32I2cDriver/docs/sdd.md) |
+| `Stm32SpiDriver` | [`fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md`](fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md) |
+
+The SPI SDD's §3.7 is the single place the DMA-buffer-placement rule
+(`Stm32::AssertDmaSafe`, which RAM regions are legal, and why DTCM is not) is
+written out in full; the I2C and UART SDDs reference it rather than restating
+it.
 
 This library is hardware-agnostic: it contains no CubeMX-generated code and
 no board-specific source. It only expects a CMake target named `FprimeStm32`
@@ -104,8 +134,10 @@ static library, so its strong handlers override the startup file's weak
 
 `Stm32UartDriver`, `Stm32I2cDriver`, and `STM32Timer` all resolve their
 peripheral instance (`USART1_UART_INSTANCE`, `I2C1_INSTANCE`, `TIM2_INSTANCE`,
-...) through `#define`s in `Drv/config/Stm32Config.hpp`, each defaulting to
-`false` except the instances this reference board already uses. A driver's
+...) through `#define`s in `fprime-stm32/Drv/config/Stm32Config.hpp`, each
+defaulting to `false` except the instances this reference board already uses
+(`USART1_UART_INSTANCE` and `TIM2_INSTANCE`; `I2C1_INSTANCE`/`SPI5_INSTANCE`
+are turned on by the *project's* override copy, not the library default). A driver's
 `toHalHandle(instance)` returns `nullptr` for a `false` instance, and the
 calling code immediately `FW_ASSERT`s on that `nullptr` — selecting a
 disabled instance in an `open()` call is a build-time configuration mistake,
@@ -136,22 +168,22 @@ second I2C bus for a second temperature sensor.
 
 ### Adding a new chip family
 
-`Os/Stm32H7` and the `Drv/STM32*` drivers only reach HAL functionality
+`fprime-stm32/Os/Stm32H7` and the `fprime-stm32/Drv/STM32*` drivers only reach HAL functionality
 through CubeMX's own per-peripheral headers (`main.h`, `gpio.h`, `usart.h`,
 `i2c.h`, `tim.h`, `dma.h`) -- CubeMX generates these under the *same* names
 for every STM32 family, unlike the family-named umbrella headers
 (`stm32h7xx_hal.h`, `stm32f4xx_hal.h`, ...). Never include a family-named HAL
 header directly from library code; include the matching CubeMX per-peripheral
 header instead (it chains to the right family headers with the right
-pre-defines already set up). This is what keeps `Drv/STM32*` family-portable
+pre-defines already set up). This is what keeps `fprime-stm32/Drv/STM32*` family-portable
 without any per-family duplication.
 
-`Os/Stm32H7` itself *is* family-specific (its name says so) because OSAL
+`fprime-stm32/Os/Stm32H7` itself *is* family-specific (its name says so) because OSAL
 backends for different families are mutually exclusive per build. To add a
-new family: create `Os/Stm32<Family>/` alongside it with the same four
+new family: create `fprime-stm32/Os/Stm32<Family>/` alongside it with the same four
 `register_os_implementation` calls (`SUFFIX` = the new family name), and add
 an `elseif (FPRIME_PLATFORM STREQUAL "stm32<family>")` branch in
-`Os/CMakeLists.txt`. The `Drv/STM32*/CMakeLists.txt` real/stub selection
+`fprime-stm32/Os/CMakeLists.txt`. The `fprime-stm32/Drv/STM32*/CMakeLists.txt` real/stub selection
 already matches any `stm32*` platform, so no change is needed there.
 
 #### Checklist: adding a new family (e.g. STM32F4)
@@ -167,14 +199,16 @@ to F4 for that reason, or exists specifically to stay correct across a family
 that has no cache and no DMA-excluded RAM region.
 
 **1. Toolchain & CMake platform**
-- [ ] Add `cmake/toolchain/stm32f4.cmake` with the family's own compiler flags
+- [ ] Add `cmake/toolchain/stm32f4.cmake` (repo top level, not under
+      `fprime-stm32/`) with the family's own compiler flags
       (`-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard`, vs. H7's
       `-mcpu=cortex-m7 -mfpu=fpv5-d16`) and chip define (e.g.
       `-DSTM32F407xx` in place of `-DSTM32H753xx`).
-- [ ] Add `cmake/platform/stm32f4.cmake` mirroring `stm32h7.cmake`'s module
+- [ ] Add `cmake/platform/stm32f4.cmake` mirroring `cmake/platform/stm32h7.cmake`'s module
       wiring.
 - [ ] Add an `elseif (FPRIME_PLATFORM STREQUAL "stm32f4")` branch in
-      `Os/CMakeLists.txt` (see above) -- the `Drv/STM32*/CMakeLists.txt`
+      `fprime-stm32/Os/CMakeLists.txt` (see above) -- the
+      `fprime-stm32/Drv/STM32*/CMakeLists.txt`
       `FPRIME_PLATFORM MATCHES "^stm32"` conditionals already match
       `stm32f4` with no changes needed.
 
@@ -197,8 +231,8 @@ that has no cache and no DMA-excluded RAM region.
 
 **3. Core-level abstraction (cache + DMA-safety) -- the part this family
 actually changes**
-- [ ] Create `Core/CortexM4/CacheMaintenance.hpp` alongside
-      `Core/CortexM7/CacheMaintenance.hpp`, exporting the *same* three
+- [ ] Create `fprime-stm32/Core/CortexM4/CacheMaintenance.hpp` alongside
+      `fprime-stm32/Core/CortexM7/CacheMaintenance.hpp`, exporting the *same* three
       function names (`CleanDCacheForDma`, `InvalidateDCacheForDma`,
       `AssertDmaSafe`) in the same `Stm32` namespace, so no driver `.cpp`
       ever needs an `#ifdef` -- only the CMake include path changes:
@@ -210,18 +244,18 @@ actually changes**
     to assert against.
 - [ ] Add a sibling `FprimeStm32CoreCortexM4` interface CMake target
       (mirroring `FprimeStm32CoreCortexM7`'s single
-      `target_include_directories` line) pointing at `Core/CortexM4`.
-- [ ] In every `Drv/STM32*Driver/CMakeLists.txt`'s real-target `DEPENDS`,
+      `target_include_directories` line) pointing at `fprime-stm32/Core/CortexM4`.
+- [ ] In every `fprime-stm32/Drv/STM32*Driver/CMakeLists.txt`'s real-target `DEPENDS`,
       select the core target *by family*, not by the generic `^stm32` match
       used for everything else (e.g. `stm32h7` depends on
       `FprimeStm32CoreCortexM7`, `stm32f4` on `FprimeStm32CoreCortexM4`).
 
 **4. OS abstraction layer**
-- [ ] Create `Os/Stm32F4/` per the four-call pattern above.
+- [ ] Create `fprime-stm32/Os/Stm32F4/` per the four-call pattern above.
 - [ ] Check whether `Os::RawTime`/`Os::Mutex`'s actual implementations are
       Cortex-M-generic (DWT cycle counter, `PRIMASK`) rather than
       H7-specific before copying them -- if they're already core-generic,
-      factor the shared logic into an `Os/CortexM/` implementation both
+      factor the shared logic into an `fprime-stm32/Os/CortexM/` implementation both
       `Stm32H7` and `Stm32F4` depend on instead of duplicating it.
 
 **5. Driver instance wiring** (`toHalHandle()`/`callInstanceInit()`/`hw*()`
@@ -250,7 +284,8 @@ in each driver's real `.cpp`)
 
 **7. Verification**
 - [ ] `fprime-util build stm32f4` from a project with the F4 `Hardware/`
-      tree wired -- confirms the cross-compile, the new `Core/CortexM4`
+      tree wired -- confirms the cross-compile, the new
+      `fprime-stm32/Core/CortexM4`
       headers, and the new OS backend all link.
 - [ ] Host-native `fprime-util check` needs **no changes** for a new
       family: `<Driver>Stub.cpp` has zero HAL/CMSIS dependency already, so
@@ -332,8 +367,8 @@ is opened in one `Stm32::TransferMode`, chosen per-instance at `open()`:
   low-rate sensor like the MPU-6050 — a real I2C transaction at 400 kHz is
   sub-millisecond, and the cyclic executive has no thread to free up by not
   blocking.
-- **`DMA`**: `write`/`read`/`writeRead` are not served; the instance instead
-  serves `writeAsync`/`readAsync`/`writeReadAsync` — a request starts the
+- **`DMA`**: the instance serves `writeAsync`/`readAsync`/`writeReadAsync`
+  instead of the synchronous ports — a request starts the
   matching `HAL_I2C_Master_*_DMA()` call and returns immediately, and `poll()`
   (called every cyclic-executive pass in `Main.cpp`) drains the ISR-latched
   completion and invokes the matching `*AsyncComplete` port. This is the
@@ -358,7 +393,7 @@ follows the same `Common`/`Real`/`Stub` HAL boundary convention described
 below, with one variant: `open()` itself is implemented directly in
 `Stm32I2cDriver.cpp`/`Stm32I2cDriverStub.cpp` rather than delegating to a
 private `hwOpen()`. See [`Stm32I2cDriver`'s own
-`docs/sdd.md`](Drv/STM32I2cDriver/docs/sdd.md) for the full async/`poll()`
+`docs/sdd.md`](fprime-stm32/Drv/STM32I2cDriver/docs/sdd.md) for the full async/`poll()`
 design and its known DMA limitation (I2C1's current CubeMX config has no DMA
 request attached, so `DMA` mode asserts rather than running until that's
 regenerated).
@@ -407,38 +442,49 @@ matching `*Ac.hpp` headers when the library isn't registered through
 
 `Stm32::Stm32SpiDriver` implements the framework's `Drv.Spi` interface
 (guarded `SpiWriteRead`, returning `Drv::SpiStatus`, plus the deprecated
-void-returning `SpiReadWrite`) against SPI5 on PF6/PF7/PF8/PF9
-(NSS/SCK/MISO/MOSI). Each instance is opened in one `Stm32::TransferMode`,
-chosen per-instance at `open()`, mirroring `Stm32I2cDriver`:
+void-returning `SpiReadWrite`) against SPI5 on PF7/PF8/PF9 (SCK/MISO/MOSI),
+with each instance's chip-select driven as a plain GPIO. Each instance is
+opened in one `Stm32::TransferMode`, chosen per-instance at `open()`,
+mirroring `Stm32I2cDriver`:
 
 - **`POLLED`** (the default): `SpiWriteRead`/`SpiReadWrite` perform a single
   blocking `HAL_SPI_TransmitReceive()` call. Sensor payloads on this bus (6-8
   bytes for the BMP280) are small enough that this is simpler and cheaper
   than setting up DMA-safe AXI SRAM buffers and Cortex-M7 D-cache maintenance
   for a transfer that's over before either would matter.
-- **`DMA`**: `SpiWriteRead`/`SpiReadWrite` are not served; the instance
-  instead serves `spiWriteReadAsync` — a request starts
+- **`DMA`**: the instance serves `spiWriteReadAsync` — a request starts
   `HAL_SPI_TransmitReceive_DMA()` and returns immediately, and `poll()`
   (called every cyclic-executive pass in `Main.cpp`) drains the ISR-latched
   completion and invokes `spiWriteReadAsyncComplete`. This is the right
   choice for anything that must not block the executive while a transfer is
-  in flight (e.g. bulk flash access on a different SPI instance, or a radio).
+  in flight — in this project, the RFM9X radio. Buffers handed to this path
+  must live outside DTCM (`Stm32::AssertDmaSafe` asserts otherwise); see the
+  driver's SDD §3.7.
 
 SPI5 is configured `NSS_SOFT` in this project's CubeMX setup — the HAL never
 drives a chip-select pin on its own — so this driver owns the CS GPIO
-directly rather than treating it as the peripheral's problem: `open(instance,
-csPort, csPin, timeoutMs)` configures the pin as a push-pull output (idle
-high) alongside `MX_SPIn_Init()`, and every `SpiWriteRead`/`SpiReadWrite` call
-drives it low for the exact duration of the `HAL_SPI_TransmitReceive()` call.
+directly rather than treating it as the peripheral's problem: `open()`
+configures the pin as a push-pull output (idle high) alongside
+`MX_SPIn_Init()`, and every transfer drives it low for the duration of the
+HAL call.
+
+**Two instances can share one SPI peripheral.** The reference deployment runs
+the BMP280 (`POLLED`, CS on PF6) and the RFM9X radio (`DMA`, CS on PK0) on
+the same SPI5. There is no cross-instance lock — each component's guarded-port
+mutex is its own — only an `hwIsBusy()` check on the shared HAL handle before
+each instance asserts its CS. The DMA path rejects a busy bus; the POLLED path
+waits up to its timeout and then proceeds anyway. See the driver's SDD §3.8
+for exactly what that does and does not guarantee before adding a third
+instance to a shared bus.
 
 `Stm32SpiDriver` stores only HAL-free state on each component instance (the
-`SpiInstance` enum, the chip-select `Stm32::GpioPort`+pin, the timeout) and
-re-resolves the real HAL pointers from that state on every call, matching
-the same per-instance approach every STM32 driver in this library now uses
-(see "Enabling and selecting peripheral instances" above). This is
-deliberate, not incidental: a BMP280 and any future SPI sensor on a
-different bus or chip-select need two simultaneously-open `Stm32SpiDriver`
-instances that never share mutable state.
+`SpiInstance` enum, the chip-select `Stm32::GpioPort`+pin, the timeout, the
+transfer mode) and re-resolves the real HAL pointers from that state on every
+call, matching the same per-instance approach every STM32 driver in this
+library now uses (see "Enabling and selecting peripheral instances" above).
+This is deliberate, not incidental: the BMP280 and the RFM9X radio are two
+simultaneously-open `Stm32SpiDriver` instances that share no mutable
+*component* state.
 
 `open(instance, csPort, csPin, timeoutMs, mode)` selects the peripheral
 (`SpiInstance::Spi5` today; `Spi1`-`Spi4`/`Spi6` are declared for other
@@ -447,12 +493,13 @@ boards but not yet CubeMX-configured), the chip-select pin using the same
 per-transaction watchdog (default 10 ms, matching `Stm32I2cDriver`'s
 convention), and the transfer mode (default `POLLED`). It follows the same
 `Common`/`Real`/`Stub` HAL boundary convention as every other driver here —
-see [`Stm32SpiDriver`'s own `docs/sdd.md`](Drv/STM32SpiDriver/docs/sdd.md)
-for the full design, including why `spiWriteReadAsync`'s port type and
-`Drv.AsyncSpiCfg` config are hand-declared locally (this project's pinned
-`fprime` version doesn't have them) and its known DMA limitation (SPI5's
-current CubeMX config has no DMA request attached, so `DMA` mode asserts
-rather than running until that's regenerated).
+see [`Stm32SpiDriver`'s own `docs/sdd.md`](fprime-stm32/Drv/STM32SpiDriver/docs/sdd.md)
+for the full design, including why the async port pair is hand-declared
+rather than imported from `Drv.AsyncGuardedSpi` (a port-name collision with
+`Drv.Spi`), the DMA-buffer-placement rule, and the shared-bus characteristics
+above. SPI5's CubeMX config does attach both DMA requests (DMA1 streams 2/3),
+so `DMA` mode works on that instance; any other instance needs its own DMA
+requests generated first, which `open()` asserts on.
 
 Validated live against a real BMP280 pressure/temperature sensor in
 `POLLED` mode — wired via the exact "Adding a sensor" pattern above
@@ -519,7 +566,7 @@ both the AXI SRAM margin and the remaining bootstrap-pool capacity.
 
 ## Host unit testing (`fprime-util check`)
 
-Every driver under `Drv/` splits into three files sharing one HAL-free
+Every driver under `fprime-stm32/Drv/` splits into three files sharing one HAL-free
 header, so `fprime-util check` can compile and run its GTest unit test on
 the host (x86_64 Linux) without any ARM/CMSIS toolchain:
 
@@ -542,8 +589,8 @@ Each driver's `CMakeLists.txt` always registers the production module
 platform-conditional — and always registers `register_fprime_ut` (never
 gated by `restrict_platforms`, which would make the UT target itself
 unreachable and `fprime-util check` fail with `NoTargetFoundException`).
-`FprimeStm32` (the real vendor HAL static library) and its `Os/`
-subdirectory are gated to the `stm32h7` target in this directory's own
+`FprimeStm32` (the real vendor HAL static library) and its
+`fprime-stm32/Os/` subdirectory are gated to the `stm32h7` target in this directory's own
 `CMakeLists.txt`.
 
 **Adding a new driver:** don't add `#ifdef BUILD_UT`/`#ifndef` to
@@ -583,9 +630,6 @@ fprime-util check --coverage   # same, plus a line/function/branch coverage repo
 - Re-verify the bootstrap-pool usage figure in "Memory and placement" live on
   hardware; it's a runtime allocation count, not a static ELF section, so it
   couldn't be refreshed by the host-only `baremetal-size` re-measurement.
-- `Stm32I2cDriver` has no `test/ut/` files yet, despite already following the
-  `Common`/`Real`/`Stub` split (`register_fprime_ut` is scaffolded but
-  commented out in its `CMakeLists.txt`) — write them.
 - Run the full I2C exit-criterion soak on real hardware: 1,000 iterations at
   400 kHz with explicit event evidence for every injected error path (NACK,
   timeout, bus error), not just confirmed-working normal operation.

@@ -2,7 +2,7 @@
 
 ## 1. Introduction
 
-`STM32Timer` is the periodic hardware tick source that drives the bare-metal cyclic executive's rate groups. It implements the [`Drv.Tick`](../../../../fprime/Drv/Interfaces/Tick.fpp) interface using a selectable TIM peripheral's **channel 2** in output-compare "frozen" mode (`TIM_OCMODE_TIMING`) — on TIM2, a second, independent channel layered on the *same* free-running TIM2 counter that `Os::RawTime` already uses (see `tim2_clock.cpp`). It never touches the selected timer's base counter, `ARR`, or the update/overflow interrupt any other code may depend on (e.g. `Os::RawTime` on TIM2), so the two coexist without interference.
+`STM32Timer` is the periodic hardware tick source that drives the bare-metal cyclic executive's rate groups. It implements the [`Drv.Tick`](../../../../../fprime/Drv/Interfaces/Tick.fpp) interface using a selectable TIM peripheral's **channel 2** in output-compare "frozen" mode (`TIM_OCMODE_TIMING`) — on TIM2, a second, independent channel layered on the *same* free-running TIM2 counter that `Os::RawTime` already uses (see `FprimeStm32BaremetalReference/Hardware/config/src/tim2_clock.cpp`). It never touches the selected timer's base counter, `ARR`, or the update/overflow interrupt any other code may depend on (e.g. `Os::RawTime` on TIM2), so the two coexist without interference.
 
 Which TIM instance is used is selected per `open()` call (see §4.2) and must be enabled in [`Stm32Config.hpp`](../../config/Stm32Config.hpp) via its `TIMn_INSTANCE` macro, matching the peripheral actually configured in the project's `.ioc` — see §5 for the enable/select convention shared with `Stm32UartDriver`/`Stm32I2cDriver`.
 
@@ -23,9 +23,9 @@ Multiple `STM32Timer` instances may be added to a topology, one per physical TIM
 | Name | Description | Validation |
 |---|---|---|
 | STM32-TIMER-COMP-001 | Shall implement the `Drv.Tick` interface | inspection |
-| STM32-TIMER-COMP-002 | Shall raise ticks from a TIM2 hardware interrupt, not software polling of another clock | inspection |
-| STM32-TIMER-COMP-003 | Shall not disturb TIM2's base counter or the microsecond clock built on it | inspection |
-| STM32-TIMER-COMP-004 | Shall detect and recover a compare target that elapses before it can be reprogrammed, without stalling until TIM2's ~71-minute wraparound | test |
+| STM32-TIMER-COMP-002 | Shall raise ticks from the selected timer's hardware compare interrupt, not software polling of another clock | inspection |
+| STM32-TIMER-COMP-003 | Shall not disturb the selected timer's base counter or the microsecond clock built on it | inspection |
+| STM32-TIMER-COMP-004 | Shall detect and recover a compare target that elapses before it can be reprogrammed, without stalling until the counter's 32-bit wraparound | test |
 | STM32-TIMER-COMP-005 | Shall never perform F´ port calls or allocation from ISR context | inspection |
 
 ## 4. Design
@@ -34,7 +34,11 @@ Multiple `STM32Timer` instances may be added to a topology, one per physical TIM
 
 `import Drv.Tick` provides the single `CycleOut: Svc.Cycle` output port, wired in `topology.fpp` to `rateGroupDriver.CycleIn`. There are no input ports to implement — nothing needs to call into this component from the port graph; `open()` and `poll()` are plain public methods called directly, the same pattern used by `Stm32UartDriver::open()`/`poll()`.
 
+The remaining ports in `STM32Timer.fpp` are the standard autocoder plumbing for the events and telemetry in §6: `timeCaller` (time get), `import Fw.Event`, and `import Fw.Channel`. There are no commands and no parameters.
+
 ### 4.2 `open(instance, periodUs)`
+
+`open()` returns `void` — unlike the other drivers in this library it has no failure path to report: `FW_ASSERT(periodUs > 0)` catches a bad period, and a disabled/unknown `TimerInstance` asserts inside `hwSelectInstance()`.
 
 Called once from `configureTopology()`, after the selected instance's base counter has already been started (for `TimerInstance::Tim2`, by `Stm32_Tim2ClockInit()` in `Main.cpp`; a different instance needs the equivalent project-level init/start call before `open()` runs — `open()` never calls `MX_TIMn_Init()` itself, since re-running a CubeMX init function on an already-running timer risks glitching or resetting its counter). `hwSelectInstance()` resolves `instance` to its HAL handle (asserting if that instance's `TIMn_INSTANCE` macro is disabled), then `open()` arms that timer's channel 2 via `HAL_TIM_OC_ConfigChannel()` (mode `TIM_OCMODE_TIMING`, so the channel has no effect on any GPIO pin) and `HAL_TIM_OC_Start_IT()`, with the first compare target set to the live counter value plus `periodUs` (the timer runs at 1 MHz, so 1 tick == 1 microsecond — no unit conversion needed). Emits `Configured` once on success.
 
@@ -44,7 +48,7 @@ Called every cyclic-executive pass from `Main.cpp` (not through a rate group —
 
 1. If the flag is set: clear it, increment `TickCount`, and fire `CycleOut_out()` with a fresh `Os::RawTime` timestamp — this is the deterministic, non-ISR context where F´ port calls belong.
 2. Reschedule the next compare target *relative to the target that just fired* (`m_nextTarget + periodTicks`), not relative to "now" — this keeps ticks periodic against the original schedule instead of drifting by however late `poll()` happened to run.
-3. Before committing that new target, check whether `TIM2->CNT` has already passed it (a signed-difference comparison, correct across TIM2's 32-bit wraparound as long as the gap being measured is far smaller than half that span, which any real overrun is). If so, the gap between `poll()` calls was longer than one tick period — the compare would otherwise sit un-armed until the counter wraps around and reaches that value again, roughly 71 minutes later. Instead: increment `OverrunCount`, emit a throttled `TickOverrun` event, and resync the target to `now + periodTicks`.
+3. Before committing that new target, check whether the live counter (`hwReadCounter()`) has already passed it (a signed-difference comparison, correct across the counter's 32-bit wraparound as long as the gap being measured is far smaller than half that span, which any real overrun is). If so, the gap between `poll()` calls was longer than one tick period — the compare would otherwise sit un-armed until the counter wraps around and reaches that value again, roughly 4295 s at the 1 MHz tick rate (`tim2_clock.cpp`'s own overflow note). Instead: increment `OverrunCount`, emit a throttled `TickOverrun` event (throttle 20), and resync the target to `now + periodTicks`.
 
 ## 5. Usage
 
@@ -66,4 +70,18 @@ same enable-in-config/select-in-`open()` convention used by
 
 ## 6. Events and telemetry
 
-Events: `Configured`, `TickOverrun`. Telemetry: `TickCount`, `OverrunCount`.
+IDs are relative to the component's base ID, from `STM32Timer.fpp`. There are no commands and no parameters.
+
+| Event | Severity | ID | Arguments | Throttle |
+|---|---|---|---|---|
+| `Configured` | activity high | 0 | `periodUs: U32` | — |
+| `TickOverrun` | warning high | 1 | `lateUs: U32` | 20 |
+
+| Channel | Type | ID | Written from |
+|---|---|---|---|
+| `TickCount` | `U32` | 0 | `poll()`, on every tick |
+| `OverrunCount` | `U32` | 1 | `poll()`, on an overrun only |
+
+Both channels are written from `poll()` itself rather than from a rate group, so there is no `Svc.Sched` input port on this component.
+
+The event format strings name "TIM2" literally, inherited from when this driver was TIM2-only; they are not re-parameterized per instance.

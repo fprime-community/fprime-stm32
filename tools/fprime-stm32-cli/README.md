@@ -12,37 +12,51 @@ files.
 
 ## Install
 
+This tool is not listed in any `requirements.txt`, so it must be installed
+explicitly. From an F' project that has `fprime-stm32` as a submodule, with
+the project's virtual environment activated:
+
 ```bash
 pip install -e lib/fprime-stm32/tools/fprime-stm32-cli
 ```
 
+That installs the `fprime-stm32` console script (declared in
+`pyproject.toml` as `fprime_stm32.cli:main`). `fprime-stm32 --help` confirms
+the install.
+
 ## Usage
 
-Run from the root of an F' deployment project (a directory containing
-`Hardware/`, or containing exactly one `<Deployment>/Hardware/`):
+`sync` is the only subcommand. Run it from the root of an F' deployment
+project (a directory containing `Hardware/`, or containing exactly one
+`<Deployment>/Hardware/`):
 
 ```bash
-fprime-stm32 sync [Hardware/<name>_hal] [--family auto|stm32h7|stm32f4] [--dry-run] \
+fprime-stm32 sync [cubemx_project] [--family auto|stm32h7|stm32f4] [--dry-run] \
     [--deployment <name>] [--wire-deployment <name>]
 ```
 
-The CubeMX path is optional when `Hardware/` contains exactly one CubeMX
-project. The family is detected from the CubeMX output (startup file name,
+| Argument / flag | Default | Meaning |
+|---|---|---|
+| `cubemx_project` (positional, optional) | auto-detect | Path to the STM32CubeMX project directory, e.g. `Hardware/stm32h753_hal`. Auto-detected when `Hardware/` holds exactly one CubeMX project. |
+| `--family {auto,stm32h7,stm32f4}` | `auto` | STM32 family to target. `auto` detects it from the CubeMX project files. |
+| `--dry-run` | off | Print a unified diff of every file `sync` would touch, writing nothing. |
+| `--deployment <name>` | auto-detect | F' *namespace* directory name (the directory holding `Hardware/`), when the current directory has more than one. |
+| `--wire-deployment <name>` | auto-detect | Deployment directory name under `Deployments/` to wire for the detected platform. Auto-detected if exactly one exists. |
+
+The family is detected from the CubeMX output (startup file name,
 `Drivers/STM32<F4|H7>xx_HAL_Driver`, the `.ioc` `Mcu.Family`, and the chip
 define); `--family` overrides detection, but sync refuses to run if the flag
 contradicts what the files say, or if the files disagree with each other.
 
-`<name>_hal` must be a **direct subdirectory of `Hardware/`** — that's where
-you generate your CubeMX project in the first place (e.g.
-`Hardware/stm32h743_hal/` for an STM32H743, alongside the existing
-`Hardware/stm32h753_hal/`). `--dry-run` prints a unified diff of every file
-it would touch without writing anything.
+The CubeMX project directory must be a **direct subdirectory of
+`Hardware/`** — that's where you generate your CubeMX project in the first
+place (e.g. `Hardware/stm32h743_hal/` for an STM32H743, alongside the
+existing `Hardware/stm32h753_hal/`).
 
-`--wire-deployment <name>` picks which `Deployments/<name>/` to connect to
-the detected platform (see "Project & deployment build-graph wiring" below) — omit it
-and `sync` auto-detects the deployment if there's exactly one. `--deployment
-<name>` is unrelated: it disambiguates the *namespace* root (the directory
-containing `Hardware/`) when the current directory has more than one.
+`--wire-deployment` and `--deployment` are unrelated to each other:
+`--wire-deployment` picks which `Deployments/<name>/` to connect to the
+detected platform (see "Project & deployment build-graph wiring" below),
+while `--deployment` disambiguates the namespace root.
 
 ### Family differences
 
@@ -58,8 +72,9 @@ timebase, `PlatformMemory.hpp`) is copied from
 overwritten. The template clock setup targets the reference boards (F4: NUCLEO-F401RE,
 HSE bypass, 84 MHz; H7: the STM32H753 reference project), so review
 `config/src/<family>_clock.c` for your board's oscillator and PLL settings.
-For F4, also size `FPRIME_STM32_BOOTSTRAP_POOL_SIZE` (32 KiB default in
-`cmake/platform/stm32f4.cmake`) and your topology to the part's SRAM.
+Also size `FPRIME_STM32_BOOTSTRAP_POOL_SIZE` and your topology to the part's
+RAM: the default is 32 KiB for F4 (`cmake/platform/stm32f4.cmake`) and
+128 KiB for H7 (`cmake/platform/stm32h7.cmake`).
 
 ## The CubeMX project requirement
 
@@ -118,7 +133,8 @@ see below.
 
 For STM32F4 there is a single SRAM at `0x20000000` (all of it DMA-visible),
 so the tool only requires FLASH and a region at that address, and warns if
-the SRAM is under 64 KiB.
+the SRAM is under 64 KiB (`MIN_F4_SRAM_BYTES`). On STM32H7 the equivalent
+warning fires when AXI SRAM is under 128 KiB (`MIN_AXI_SRAM_BYTES`).
 
 ### 3. Linker script patch (`linker.py`)
 
@@ -320,6 +336,8 @@ By design, not by omission:
   F' expects hardware customization to live, not inside a generated file.
 
 ## Tests
+
+From `tools/fprime-stm32-cli/`:
 
 ```bash
 pip install -e '.[test]'
