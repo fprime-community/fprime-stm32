@@ -33,7 +33,7 @@ If at any point during this tutorial you encounter issues:
 3. **Refer to the F´ troubleshooting guide:** Visit [F´ Installation and Troubleshooting](https://fprime.jpl.nasa.gov/latest/docs/getting-started/installing-fprime/#troubleshooting) for common installation and setup issues.
 4. **Verify your F´ installation:** Run `fprime-util --help` to ensure F´ tools are properly installed.
 5. **Verify your build environment:** Ensure that your project's build directory is clean and properly configured before attempting to build your F´ project. You can purge the CMake cache by running `fprime-util purge` in your project's build directory.
-6. **Verify your toolchain:** Ensure that the toolchain required for building your F´ project is correctly installed and accessible in your environment. Also, check you are passing the correct toolchain name to your build commands, as in `fprime-util build <toolchain-name>`.
+6. **Verify your toolchain:** Ensure that the toolchain required for building your F´ project is correctly installed and accessible in your environment. Also, check you are passing the platform as a *positional* argument to your build commands, as in `fprime-util build stm32h7` — not `--target stm32h7` (`--target` selects a build target, not a platform).
 
 
 ## Tutorial Steps
@@ -48,7 +48,7 @@ If at any point during this tutorial you encounter issues:
 8. [Creating a Custom STM32 Deployment](#8-creating-a-custom-stm32-deployment)
 9. [Building the Project for STM32](#9-building-the-project-for-stm32)
 10. [Running the Project on STM32](#10-running-the-project-on-stm32)
-11. [Adapting the Project to Your Own Board](#11-adapting-the-project-to-your-own-board)
+11. [Testing your Deployment](#11-testing-your-deployment)
 12. [Conclusion](#12-conclusion)
 
 ---
@@ -100,7 +100,7 @@ arm-none-eabi-g++ --version
 
 **Goal.** Pull in `fprime-baremetal` and `fprime-stm32` as submodules and register their `config/` search paths with F´.
 
-**Rationale.** `fprime-stm32` provides the STM32 HAL integration, linker/startup patching, and hardware drivers used later in this tutorial; it depends on `fprime-baremetal` for the underlying bare-metal OSAL. That OSAL is what makes the rest of this tutorial possible on hardware with no operating system: `Os::Task` becomes a cooperative cyclic-executive runner instead of a POSIX thread, `Os::Mutex` implements mutual exclusion with `PRIMASK` critical sections instead of `pthread_mutex_t`, and `Os::RawTime` is sourced from a free-running hardware timer (TIM2, configured in step 7) instead of a POSIX monotonic clock. Neither library ships with a bootstrapped F´ project, so both must be added explicitly.
+**Rationale.** `fprime-stm32` provides the STM32 HAL integration, linker/startup patching, and hardware drivers used later in this tutorial; it depends on `fprime-baremetal` for the underlying bare-metal OSAL. That OSAL is what makes the rest of this tutorial possible on hardware with no operating system: `Os::Task` becomes a cooperative cyclic-executive runner instead of a POSIX thread, `Os::Mutex` implements mutual exclusion with a `PRIMASK` critical section instead of `pthread_mutex_t`, and `Os::RawTime` is sourced from a free-running hardware timer (TIM2, configured in step 7) instead of a POSIX monotonic clock. For the details of each delegate — including what `Os::Mutex` does and does not guarantee — see `lib/fprime-baremetal/fprime-baremetal/Os/docs/osal-overview.md` once the submodules below are in place. Neither library ships with a bootstrapped F´ project, so both must be added explicitly.
 
 **Execution.** Add the `fprime-baremetal` package as a submodule inside the `lib/` directory of your project:
 ```sh
@@ -115,7 +115,7 @@ git submodule add https://github.com/fprime-community/fprime-stm32.git lib/fprim
 git submodule update --init --recursive
 ```
 
-Finally, edit the `settings.init` file in your root project directory to register both libraries' search paths. Add the following line just below `framework_path: ./lib/fprime`:
+Finally, edit the `settings.ini` file in your root project directory to register both libraries' search paths. Add the following line just below `framework_path: ./lib/fprime`:
 
 ```ini
 library_locations: ./lib/fprime-baremetal:./lib/fprime-stm32
@@ -134,14 +134,16 @@ library_locations: ./lib/fprime-baremetal:./lib/fprime-stm32
 cp -r lib/fprime-stm32/fprime-stm32/Templates/stm32h7/Hardware Stm32h7Project
 ```
 
-Inside the `/Hardware` directory, you can find the hardware-specific configurations for your STM32 project. You can now modify these files according to your project's requirements.
+This gives you `Stm32h7Project/Hardware/` containing a `CMakeLists.txt` (an example from the reference project; `fprime-stm32 sync` regenerates it from your own CubeMX output in step 7.6) and a `config/` directory with the board-specific glue you will review for your own board — the clock setup (`config/src/stm32h7_clock.c`, `config/include/stm32h7_clock.h`), the TIM2 microsecond timebase (`config/src/tim2_clock.cpp`, `config/include/tim2_clock.h`), and `config/include/PlatformMemory.hpp`. `sync` would also scaffold this same `config/` content on its first run if it were missing, and never overwrites a file that already exists. The CubeMX output itself goes into a subdirectory of `Hardware/` in step 6.
 
-You'll also need the `fprime-stm32` CLI tool, which wires a CubeMX-generated project into this `/Hardware` directory and the F' CMake build for you:
+You'll also need the `fprime-stm32` CLI tool, which wires a CubeMX-generated project into this `/Hardware` directory and the F' CMake build for you. It is not part of any `requirements.txt`, so install it from the submodule as an editable package into your project's virtual environment:
 
 ```sh
-# In stm32h7-project
+# In stm32h7-project, with fprime-venv activated
 pip install -e lib/fprime-stm32/tools/fprime-stm32-cli
 ```
+
+**Verification.** `fprime-stm32 --help` should print the usage for the `sync` subcommand.
 
 ## 5. Adding the F´ Configuration Overrides
 
@@ -187,7 +189,7 @@ In the next step we will be creating a STM32CubeMX project for your STM32 MCU to
 2. Configure the peripherals and middleware according to your project requirements.
 3. In Project Manager -> Project, set **Toolchain/IDE** to **CMake**.
 4. Generate the project directly into a new subdirectory of `Hardware/`, named after your chip (e.g. `Hardware/stm32h743_hal/` for an STM32H743). Generate the initialization code and HAL libraries.
-5. Run `fprime-stm32 sync Hardware/<name>_hal` to wire that generated project into the F' CMake build. You never hand-copy or hand-edit `Hardware/CMakeLists.txt`, `Hardware/linker/`, or `Hardware/startup/` yourself.
+5. Run `fprime-stm32 sync Stm32h7Project/Hardware/<name>_hal` from your project root to wire that generated project into the F' CMake build. You never hand-copy or hand-edit `Hardware/CMakeLists.txt`, `Hardware/linker/`, or `Hardware/startup/` yourself.
 
 > [!NOTE]
 > If you have worked with STM32CubeMX before, this process should feel familiar...
@@ -328,9 +330,9 @@ Because TIM2 is used as a custom microsecond clock, it is necessary to configure
 | **Prescaler** | **Value** |
 | `DIVM1` | /5 |
 | `DIVN1` | x192 |
-| `DIVVP2` | /2 |
+| `DIVP1` | /2 |
 | `D1CPRE` | /1 |
-| `HPRE` | /1 |
+| `HPRE` | /2 |
 | `D1PPRE` | /2 |
 | `D2PPRE1` | /2 |
 | `D2PPRE2` | /2 |
@@ -355,7 +357,7 @@ TIM2 is configured as a custom microsecond clock for precise timing operations, 
   <img src="img/tim2-mode.png" alt="TIM2 Mode Configuration" width="500">
 </p>
 
-* Set the prescaler to achieve a `1 MHz` timer clock. For this project the `APB1` timer clock is `240 MHz`, so the prescaler should be set to `239`.
+* Set the prescaler to achieve a `1 MHz` timer clock. For this project the `APB1` timer clock is `240 MHz`, so the prescaler should be set to `239` — this is the value CubeMX writes as `htim2.Init.Prescaler` in the generated `Core/Src/tim.c`, and `239 + 1 = 240` divides 240 MHz down to exactly 1 MHz. `Period` is left at the full 32-bit range (`4294967295`) so TIM2 free-runs; `Os::RawTime` reads this counter and folds in an overflow count to build a 64-bit microsecond timestamp (see `Hardware/config/src/tim2_clock.cpp`).
 <p align="center">
   <img src="img/tim2-config.png" alt="TIM2 Configuration" width="500">
 </p>
@@ -417,14 +419,21 @@ With the project structure in place and the necessary files generated, you are n
 
 **Rationale.** CubeMX's generated linker script and startup file assume a single flat RAM region and a hosted (or no) runtime — neither matches F´'s bare-metal, zero-dynamic-memory architecture. `fprime-stm32 sync` patches both to route DMA-safe buffers into AXI SRAM and CPU-only execution state (stacks, `.data`/`.bss`) into DTCM, then regenerates the CMake glue so the rest of the F´ build picks up exactly the HAL sources your peripheral configuration needs.
 
-The library `fprime-stm32` includes a CLI tool that allows you to synchronize your CubeMX-generated project with the F' build system. It ensures that the necessary modifications are made to the linker script and startup files, and updates the CMake build configuration accordingly. If you have not installed the tool yet, you can do so by running:
+The library `fprime-stm32` includes a CLI tool that allows you to synchronize your CubeMX-generated project with the F' build system. It ensures that the necessary modifications are made to the linker script and startup files, and updates the CMake build configuration accordingly. If you have not installed the tool yet (step 4), you can do so by running:
 
 ```sh
-# In stm32h7-project
+# In stm32h7-project, with fprime-venv activated
 pip install -e lib/fprime-stm32/tools/fprime-stm32-cli
 ```
 
-Then, you can synchronize your CubeMX-generated project with the F' build system by running in your project root directory:
+`sync` is the tool's only subcommand. Its full interface is:
+
+```
+fprime-stm32 sync [cubemx_project] [--family auto|stm32h7|stm32f4] [--dry-run]
+                  [--deployment <name>] [--wire-deployment <name>]
+```
+
+The CubeMX project path is optional: omit it and `sync` auto-detects the single CubeMX project under `Hardware/`. Then, you can synchronize your CubeMX-generated project with the F' build system by running in your project root directory:
 
 ```sh
 # In stm32h7-project
@@ -636,6 +645,8 @@ Svc::RateGroupDriver::DividerSet rateGroupDivisorsSet{{{100, 0}, {200, 0}, {400,
 // Divisors: 1Hz, 0.5Hz, 0.25Hz
 ```
 
+The divisors change because the base tick rate does. On Linux, `Svc::LinuxTimer` ticked at the 1 Hz `rateGroupInterval`, so dividing by 1/2/4 gave 1/0.5/0.25 Hz. Here the base tick comes from `timer.open(Stm32::TimerInstance::Tim2, 10000)` below — a 10 ms (100 Hz) hardware tick — so the same three rates need divisors of 100/200/400. `rateGroupInterval` is gone entirely, since nothing sets the tick period from software any more.
+
 And now inside the `enum Topology Constants`, we will replace the `COMM_PRIORITY` constant with the new UART driver constants:
 
 ```cpp
@@ -836,19 +847,32 @@ fprime-util generate stm32h7
 fprime-util build stm32h7
 ```
 
-This will compile your project for the STM32 target using the specified toolchain. To set up this toolchain as your default build target, you can add the following line into your `settings.init` just below the `library_locations` line we added earlier:
+`stm32h7` here is the **platform**, passed as a positional argument — not `--target stm32h7` (`--target` selects a build target such as `check` or `dict`, not a platform) and not `--toolchain` (no such flag exists). To set up this platform as your default so you can omit it, add the following line into your `settings.ini` just below the `library_locations` line we added earlier:
 
-```
+```ini
 default_toolchain: stm32h7
 ```
 
-Now, to build your project for the STM32 target, simply run the same commands as before without specifying the target explicitly:
+Now, to build your project for the STM32 target, simply run the same commands as before without specifying the platform explicitly:
 ```sh
-fprime-util generate 
-fprime-util build 
+fprime-util generate
+fprime-util build
 ```
 
-**Verification.** A successful build produces the ELF (and, depending on toolchain configuration, HEX/BIN) artifact for your deployment under its build directory — that artifact is what you flash to the board in the next step.
+**Verification.** A successful build produces the ELF artifact for your deployment under `build-artifacts/stm32h7/Stm32h7Project_Deployments_Stm32h7Deployment/bin/` — that artifact is what you flash to the board in the next step. (The directory is named after the CMake module name. `register_fprime_deployment()` as generated by `fprime-util new --deployment` takes no explicit name, so F´ derives it from the deployment's path within the project.)
+
+### Host unit tests
+
+Unit tests build and run natively on your host, not on the STM32 target, so they use their own build cache. Generate it once, then run `fprime-util check` from the directory of the module you want to test:
+
+```sh
+# In stm32h7-project
+fprime-util generate --ut
+cd Stm32h7Project/Components/<YourComponent>
+fprime-util check
+```
+
+Add `--coverage` to `fprime-util check` to also produce a coverage report (this is what this library's CI does).
 
 ## 10. Running the Project on STM32
 
@@ -869,7 +893,7 @@ If you are using VSCode, you can integrate the flashing process into your develo
             "type": "cortex-debug",
             "request": "launch",
             "cwd": "${workspaceFolder}",
-            "executable": "${workspaceFolder}/build-artifacts/stm32h7/Stm32h7Project_Deployments_Stm32h7Deployment/bin Stm32h7Project_Deployments_Stm32h7Deployment",
+            "executable": "${workspaceFolder}/build-artifacts/stm32h7/Stm32h7Project_Deployments_Stm32h7Deployment/bin/Stm32h7Project_Deployments_Stm32h7Deployment",
             "servertype": "stlink", 
             "device": "STM32H753XI",
             "interface": "swd",
@@ -920,14 +944,13 @@ fprime-gds --dictionary build-artifacts/stm32h7/Stm32h7Project_Deployments_Stm32
 
 [`fprime-yamcs`](https://github.com/fprime-community/fprime-yamcs) is the bridge between the two worlds: it's a drop-in replacement for `fprime-gds` on the command/telemetry path — it accepts the same communication-adapter flags (`--communication-selection`, `--uart-device`, `--uart-baud`, etc.) — but serves YAMCS instead of the `fprime-gds` GUI, including automatic F´ JSON-dictionary-to-XTCE conversion (the format YAMCS's Mission Database expects) and an F´-flavored severity-colored Events page inside the YAMCS web interface.
 
-**Execution.** Add the `fprime-yamcs` package as a submodule inside the `lib/` directory of your project and then install it:
+**Execution.** `fprime-yamcs` is pip-only — it is a ground tool, not an F´ library, so it needs no submodule and no `library_locations` entry. Install it into your project's virtual environment:
 ```sh
-# In stm32h7-project
-git submodule add https://github.com/fprime-community/fprime-yamcs lib/
-git submodule update --init --recursive
-cd lib/
+# In stm32h7-project, with fprime-venv activated
 pip install fprime-yamcs
 ```
+
+This also pulls in the YAMCS jars and a bundled Java runtime, so neither Maven nor a system JDK is required. See the [`fprime-yamcs` README](https://github.com/fprime-community/fprime-yamcs#readme) for the Java resolution order and the source-checkout workflow.
 
 Then launch it exactly as you launched `fprime-gds` above, just swapping the command name — every other flag carries over unchanged, since your board doesn't need to know or care which ground tool is on the other end of the UART link:
 
