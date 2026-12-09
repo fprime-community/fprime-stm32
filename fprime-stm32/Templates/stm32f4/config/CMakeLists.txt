@@ -12,6 +12,7 @@ register_fprime_config(
     CONFIGURATION_OVERRIDES
         "${CMAKE_CURRENT_LIST_DIR}/fprime/FpConfig.h"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/FpConstants.fpp"
+        "${CMAKE_CURRENT_LIST_DIR}/fprime/ComCfg.fpp"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/AcConstants.fpp"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/services/ComCcsdsConfig.fpp"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/dataproducts/DataProductsConfig.fpp"
