@@ -8,10 +8,11 @@
 # Project-level configuration overrides must be processed after the framework
 # and bare-metal base configurations so they replace the default files.
 register_fprime_config(
-    ReferenceDeploymentConfig
+    ProjectConfig
     CONFIGURATION_OVERRIDES
         "${CMAKE_CURRENT_LIST_DIR}/fprime/FpConfig.h"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/FpConstants.fpp"
+        "${CMAKE_CURRENT_LIST_DIR}/fprime/ComCfg.fpp"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/AcConstants.fpp"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/services/ComCcsdsConfig.fpp"
         "${CMAKE_CURRENT_LIST_DIR}/fprime/dataproducts/DataProductsConfig.fpp"
