@@ -17,7 +17,7 @@ constant FW_QUEUE_NAME_BUFFER_SIZE = 20
 constant FW_TASK_NAME_BUFFER_SIZE = 20
 
 @ Specifies the size of the buffer that contains a communications packet
-constant FW_COM_BUFFER_MAX_SIZE = 256
+constant FW_COM_BUFFER_MAX_SIZE = 200
 
 @ Specifies the size of the buffer attached to state machine signals
 constant FW_SM_SIGNAL_BUFFER_MAX_SIZE = 32
@@ -51,7 +51,7 @@ constant FW_PARAM_BUFFER_MAX_SIZE = FW_COM_BUFFER_MAX_SIZE - sizeof(FwPrmIdType)
 constant FW_PARAM_STRING_MAX_SIZE = 16
 
 @ Specifies the maximum size of a file downlink chunk
-constant FW_FILE_BUFFER_MAX_SIZE = 512
+constant FW_FILE_BUFFER_MAX_SIZE = 200
 
 @ Specifies the maximum size of a string in an interface call
 constant FW_INTERNAL_INTERFACE_STRING_MAX_SIZE = 24

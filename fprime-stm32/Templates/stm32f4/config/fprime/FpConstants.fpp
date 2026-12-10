@@ -17,7 +17,12 @@ constant FW_QUEUE_NAME_BUFFER_SIZE = 20
 constant FW_TASK_NAME_BUFFER_SIZE = 20
 
 @ Specifies the size of the buffer that contains a communications packet
-constant FW_COM_BUFFER_MAX_SIZE = 256
+@ Must stay small enough that ComCfg.fpp's TmFrameFixedSize override (224) still
+@ satisfies Svc::ComAggregator::MIN_NON_SPANNING_AGGREGATION_SIZE -- see that
+@ file's own comment for the derivation. 200 leaves 3 bytes of margin; raising
+@ this without also raising TmFrameFixedSize fails FW_ASSERT in
+@ ComAggregator::configure() at boot, not at build time.
+constant FW_COM_BUFFER_MAX_SIZE = 200
 
 @ Specifies the size of the buffer attached to state machine signals
 constant FW_SM_SIGNAL_BUFFER_MAX_SIZE = 32
@@ -51,7 +56,9 @@ constant FW_PARAM_BUFFER_MAX_SIZE = FW_COM_BUFFER_MAX_SIZE - sizeof(FwPrmIdType)
 constant FW_PARAM_STRING_MAX_SIZE = 16
 
 @ Specifies the maximum size of a file downlink chunk
-constant FW_FILE_BUFFER_MAX_SIZE = 512
+@ Held to the same value as FW_COM_BUFFER_MAX_SIZE -- see that constant's
+@ comment; MIN_NON_SPANNING_AGGREGATION_SIZE takes the max of the two.
+constant FW_FILE_BUFFER_MAX_SIZE = 200
 
 @ Specifies the maximum size of a string in an interface call
 constant FW_INTERNAL_INTERFACE_STRING_MAX_SIZE = 24
