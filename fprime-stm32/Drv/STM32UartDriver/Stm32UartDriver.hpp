@@ -197,6 +197,15 @@ class Stm32UartDriver final : public Stm32UartDriverComponentBase {
     //! so the caller's buffer is either fully consumed or fully retained.
     Drv::ByteStreamStatus send_handler(FwIndexType portNum, Fw::Buffer& serBuffer) override;
 
+    //! Hold the buffer; completeAsyncSend() enqueues and returns it from poll()
+    void sendAsync_handler(FwIndexType portNum, Fw::Buffer& fwBuffer) override;
+
+    //! Send the held sendAsync buffer once it fits in the TX ring
+    void completeAsyncSend();
+
+    Fw::Buffer m_asyncBuffer;
+    bool m_asyncPending;
+
     //! Port receiving back ownership of data sent out on $recv port
     void recvReturnIn_handler(FwIndexType portNum, Fw::Buffer& fwBuffer) override;
     

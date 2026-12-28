@@ -22,15 +22,18 @@ Unlike the framework's own POSIX byte-stream driver ([`Drv::PosixUartDriver`](ht
 | STM32-UART-COMP-006 | Shall recover from UART/DMA errors and transaction timeouts without hanging | test |
 | STM32-UART-COMP-007 | Shall report telemetry for bytes sent/received and TX/RX error counts | inspection |
 | STM32-UART-COMP-008 | Shall never perform F´ port calls or allocation from ISR context | inspection |
+| STM32-UART-COMP-010 | A `sendAsync` buffer shall be held until the TX ring has room for it and returned from `poll()` | test |
 
 ## 3. Design
 
 ### 3.1 Port model
 
-`import Drv.ByteStreamDriver` provides `send` (guarded input, returns `Drv::ByteStreamStatus`), `recvReturnIn` (guarded input), and the `recv`/`ready` outputs. `Stm32UartDriver.fpp` adds three ports of its own:
+`import Drv.ByteStreamDriver` provides `send` (guarded input, returns `Drv::ByteStreamStatus`), `recvReturnIn` (guarded input), and the `recv`/`ready` outputs. `Stm32UartDriver.fpp` adds these ports of its own:
 
 | Port | Kind | Type | Purpose |
 |---|---|---|---|
+| `sendAsync` | guarded input | `Fw.BufferSend` | send with flow control (see §3.2) |
+| `sendAsyncReturn` | output | `Drv.ByteStreamData` | returns a `sendAsync` buffer with its status |
 | `allocate` | output | `Fw.BufferGet` | obtain an `Fw::Buffer` for an inbound frame |
 | `deallocate` | output | `Fw.BufferSend` | return a buffer handed back on `recvReturnIn` |
 | `run` | sync input | `Svc.Sched` | telemetry emission only |
@@ -42,6 +45,17 @@ Plus the standard special ports: `Log`, `Tlm`, `LogText`, `Time`. There are no c
 ### 3.2 TX path
 
 `send_handler()` copies the caller's `Fw::Buffer` into the `TX_RING_SIZE`-byte ring buffer (`m_txRing`) and returns immediately — `OP_OK` if the whole buffer fit, `SEND_RETRY` (with a throttled `TxRingFull` event) if it didn't, `OTHER_ERROR` if the buffer itself is invalid. No partial enqueue: either all of the caller's data is copied, or none of it is, so the caller's ownership-retention contract for `send` holds cleanly.
+
+#### Flow control
+
+`send` reports `OP_OK` as soon as the data is in the ring, so a client that produces frames faster than the baud rate, such as a file downlink through `Svc::ComStub`, fills the ring. `ComStub` retries `SEND_RETRY` immediately and then stops sending until `ready` is invoked again, which this driver only does in `open()`. Such a client should use the asynchronous ports instead:
+
+```
+comStub.drvAsyncSendOut   -> driver.sendAsync
+driver.sendAsyncReturn    -> comStub.drvAsyncSendReturnIn
+```
+
+The driver holds one buffer at a time. `poll()` copies it into the ring once it fits and returns it through `sendAsyncReturn`, so the client runs no faster than the link and `send_handler()` never blocks. A buffer larger than the ring is returned with `SEND_RETRY`.
 
 `poll()`'s `pollTx()` step drains the ring into the `TX_STAGING_SIZE`-byte, 32-byte-aligned staging buffer (`m_txStaging`), cleans the D-cache over that range (`Stm32::CleanDCacheForDma`), and calls `HAL_UART_Transmit_DMA()`. `HAL_UART_TxCpltCallback()` (ISR) only clears a `volatile` busy flag; `pollTx()` uses `Os::RawTime` to enforce a per-transfer watchdog sized from the chunk's own on-wire time and recovers (`HAL_UART_AbortTransmit`, `TxTimeout` event, `TxErrorCount` telemetry) if a transfer never completes.
 

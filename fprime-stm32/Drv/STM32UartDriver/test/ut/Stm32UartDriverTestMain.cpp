@@ -56,6 +56,21 @@ TEST(Nominal, SendRejectedWhenFull) {
     tester.testSendRejectedWhenFull();
 }
 
+TEST(Nominal, SendAsyncReturnsFromPoll) {
+    Stm32::Stm32UartDriverTester tester;
+    tester.testSendAsyncReturnsFromPoll();
+}
+
+TEST(Nominal, SendAsyncWaitsForRingSpace) {
+    Stm32::Stm32UartDriverTester tester;
+    tester.testSendAsyncWaitsForRingSpace();
+}
+
+TEST(Nominal, SendAsyncOversize) {
+    Stm32::Stm32UartDriverTester tester;
+    tester.testSendAsyncOversize();
+}
+
 TEST(Nominal, PollDrainsTx) {
     Stm32::Stm32UartDriverTester tester;
     tester.testPollDrainsTx();
