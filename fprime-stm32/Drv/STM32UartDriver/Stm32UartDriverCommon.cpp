@@ -36,7 +36,8 @@ Stm32UartDriver ::Stm32UartDriver(const char* const compName)
       m_bytesSent(0),
       m_bytesReceived(0),
       m_txErrorCount(0),
-      m_rxErrorCount(0) {}
+      m_rxErrorCount(0),
+      m_asyncPending(false) {}
 
 Stm32UartDriver ::~Stm32UartDriver() {}
 
@@ -86,6 +87,7 @@ void Stm32UartDriver ::poll() {
 
     this->pollRx();
     this->pollTx();
+    this->completeAsyncSend();
 }
 
 void Stm32UartDriver ::run_handler(FwIndexType portNum, U32 context) {
@@ -134,6 +136,12 @@ Drv::ByteStreamStatus Stm32UartDriver ::send_handler(FwIndexType portNum, Fw::Bu
     return Drv::ByteStreamStatus::OP_OK;
 }
 
+void Stm32UartDriver ::sendAsync_handler(FwIndexType portNum, Fw::Buffer& fwBuffer) {
+    FW_ASSERT(!this->m_asyncPending);
+    this->m_asyncBuffer = fwBuffer;
+    this->m_asyncPending = true;
+}
+
 void Stm32UartDriver ::recvReturnIn_handler(FwIndexType portNum, Fw::Buffer& fwBuffer) {
     this->deallocate_out(0, fwBuffer);
 }
@@ -141,6 +149,22 @@ void Stm32UartDriver ::recvReturnIn_handler(FwIndexType portNum, Fw::Buffer& fwB
 // ----------------------------------------------------------------------
 // TX path
 // ----------------------------------------------------------------------
+
+void Stm32UartDriver ::completeAsyncSend() {
+    if (!this->m_asyncPending) {
+        return;
+    }
+    const FwSizeType size = this->m_asyncBuffer.getSize();
+    // Wait for DMA to make room. A buffer larger than the whole ring would wait forever, so send() rejects it
+    if (this->m_transferMode == TransferMode::DMA && size <= TX_RING_SIZE && size > TX_RING_SIZE - this->m_txCount) {
+        return;
+    }
+    Fw::Buffer buffer = this->m_asyncBuffer;
+    const Drv::ByteStreamStatus status = this->send_handler(0, buffer);
+    // Cleared first: the client may send again from within the return
+    this->m_asyncPending = false;
+    this->sendAsyncReturn_out(0, buffer, status);
+}
 
 void Stm32UartDriver ::pollTx() {
     if (this->m_transferMode == TransferMode::POLLED) {

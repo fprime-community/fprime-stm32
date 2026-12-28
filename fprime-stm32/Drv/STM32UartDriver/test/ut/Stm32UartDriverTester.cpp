@@ -226,6 +226,57 @@ void Stm32UartDriverTester ::testSendRejectedWhenFull() {
     ASSERT_EVENTS_TxRingFull_SIZE(1);
 }
 
+void Stm32UartDriverTester ::testSendAsyncReturnsFromPoll() {
+    (void)this->component.open(64, UsartInstance::Usart1, 0, 0, 115200);
+
+    U8 data[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    Fw::Buffer buffer(data, sizeof(data));
+    this->invoke_to_sendAsync(0, buffer);
+    ASSERT_from_sendAsyncReturn_SIZE(0);
+
+    this->component.poll();
+    ASSERT_from_sendAsyncReturn_SIZE(1);
+    ASSERT_from_sendAsyncReturn(0, buffer, Drv::ByteStreamStatus::OP_OK);
+
+    this->component.poll();
+    ASSERT_from_sendAsyncReturn_SIZE(1);
+    ASSERT_EQ(Stub_lastTxLen, 8u);
+}
+
+void Stm32UartDriverTester ::testSendAsyncWaitsForRingSpace() {
+    (void)this->component.open(64, UsartInstance::Usart1, 0, 0, 115200);
+
+    // Leave 1120 free bytes in the 4096 byte ring with a DMA transfer in flight
+    static U8 queued[4000] = {0};
+    Fw::Buffer first(queued, sizeof(queued));
+    ASSERT_EQ(this->invoke_to_send(0, first), Drv::ByteStreamStatus::OP_OK);
+    this->component.poll();
+
+    static U8 data[2000] = {0};
+    Fw::Buffer buffer(data, sizeof(data));
+    this->invoke_to_sendAsync(0, buffer);
+    this->component.poll();
+    this->component.poll();
+    ASSERT_from_sendAsyncReturn_SIZE(0);
+    ASSERT_EVENTS_TxRingFull_SIZE(0);
+
+    this->component.signalTxComplete();
+    this->component.poll();
+    ASSERT_from_sendAsyncReturn_SIZE(1);
+    ASSERT_from_sendAsyncReturn(0, buffer, Drv::ByteStreamStatus::OP_OK);
+}
+
+void Stm32UartDriverTester ::testSendAsyncOversize() {
+    (void)this->component.open(64, UsartInstance::Usart1, 0, 0, 115200);
+
+    static U8 data[5000] = {0};
+    Fw::Buffer buffer(data, sizeof(data));
+    this->invoke_to_sendAsync(0, buffer);
+    this->component.poll();
+    ASSERT_from_sendAsyncReturn_SIZE(1);
+    ASSERT_from_sendAsyncReturn(0, buffer, Drv::ByteStreamStatus::SEND_RETRY);
+}
+
 void Stm32UartDriverTester ::testPollDrainsTx() {
     (void)this->component.open(64, UsartInstance::Usart1, 0, 0, 115200);
 

@@ -80,6 +80,15 @@ class Stm32UartDriverTester final : public Stm32UartDriverGTestBase {
     //! send() rejects a request that would overflow the TX ring
     void testSendRejectedWhenFull();
 
+    //! sendAsync() holds the buffer and returns it from poll(), not from the request
+    void testSendAsyncReturnsFromPoll();
+
+    //! sendAsync() keeps the buffer while the TX ring is full and returns it once DMA has made room
+    void testSendAsyncWaitsForRingSpace();
+
+    //! sendAsync() returns a buffer that can never fit instead of holding it forever
+    void testSendAsyncOversize();
+
     //! poll() drains the TX ring into a (stubbed) DMA transfer -- reflected
     //! in BytesSent telemetry on the next run() tick, and in the exact bytes
     //! captured by the HAL boundary (Stub_lastTxData/Stub_lastTxLen)
