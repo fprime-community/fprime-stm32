@@ -175,3 +175,7 @@ All IDs are relative to the component's base ID, from `Events.fppi`/`Telemetry.f
 | `RxErrorCount` | `U32` | 3 |
 
 The event format strings all name "USART1" literally, inherited from when this driver was USART1-only. They are not re-parameterized per instance, so a second instance's events read as USART1 regardless of which peripheral it owns.
+
+## 6. Assumptions
+
+- Only one `sendAsync` buffer may be in flight per driver instance at a time (between `sendAsync` and `sendAsyncReturn`). Submitting another buffer before `sendAsyncReturn` fires triggers `FW_ASSERT(!this->m_asyncPending)`. Submitting a new buffer from within the `sendAsyncReturn` callback is supported, since `m_asyncPending` is cleared first.
