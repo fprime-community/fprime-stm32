@@ -17,10 +17,15 @@
 
 namespace {
 
+#if defined(I2C_TIMINGR_PRESC)
 // CubeMX-computed I2C1 Timing register presets for this project's actual D2PCLK1 peripheral clock.
 constexpr uint32_t I2C_TIMING_STANDARD_100KHZ = 0x307075B1U;
 constexpr uint32_t I2C_TIMING_FAST_400KHZ = 0x00B03FDBU;
 constexpr uint32_t I2C_TIMING_FASTPLUS_1MHZ = 0x0050174FU;
+#else
+constexpr uint32_t I2C_CLOCK_STANDARD_100KHZ = 100000U;
+constexpr uint32_t I2C_CLOCK_FAST_400KHZ = 400000U;
+#endif
 
 //! Convert a HAL-free I2cInstance to the corresponding HAL handle. Only
 //! I2c1 has a CubeMX-generated handle in this project today.
@@ -90,7 +95,8 @@ void callInstanceInit(Stm32::I2cInstance instance) {
     }
 }
 
-//! Map a requested bus speed preset to its CubeMX-computed Timing value.
+#if defined(I2C_TIMINGR_PRESC)
+//! Map a requested bus speed preset to its CubeMX-computed Timing value (I2Cv2: STM32H7).
 uint32_t toTiming(Stm32::I2cBusSpeed busSpeed) {
     switch (busSpeed) {
         case Stm32::I2cBusSpeed::Standard:
@@ -103,6 +109,21 @@ uint32_t toTiming(Stm32::I2cBusSpeed busSpeed) {
             return I2C_TIMING_FAST_400KHZ;
     }
 }
+#else
+//! Map a requested bus speed preset to clock frequency in Hz (I2Cv1: STM32F4).
+//! Returns 0 for FastPlus (1 MHz), which STM32F4 I2Cv1 hardware does not support.
+uint32_t toClockSpeedHz(Stm32::I2cBusSpeed busSpeed) {
+    switch (busSpeed) {
+        case Stm32::I2cBusSpeed::Standard:
+            return I2C_CLOCK_STANDARD_100KHZ;
+        case Stm32::I2cBusSpeed::Fast:
+            return I2C_CLOCK_FAST_400KHZ;
+        case Stm32::I2cBusSpeed::FastPlus:
+        default:
+            return 0U;
+    }
+}
+#endif
 
 }  // namespace
 
@@ -172,13 +193,29 @@ Fw::Success Stm32I2cDriver ::open(I2cInstance instance, I2cBusSpeed busSpeed, Tr
         callInstanceInit(instance);
     }
 
-    const uint32_t timing = toTiming(busSpeed);
-    if (timing != halHandle->Init.Timing) {
-        halHandle->Init.Timing = timing;
-        if (HAL_I2C_Init(halHandle) != HAL_OK) {
+    #if defined(I2C_TIMINGR_PRESC)
+        const uint32_t timing = toTiming(busSpeed);
+        if (timing != halHandle->Init.Timing) {
+            halHandle->Init.Timing = timing;
+            if (HAL_I2C_Init(halHandle) != HAL_OK) {
+                return Fw::Success::FAILURE;
+            }
+        }
+    #else
+        const uint32_t clockSpeed = toClockSpeedHz(busSpeed);
+        if (clockSpeed == 0U) {
             return Fw::Success::FAILURE;
         }
-    }
+        const uint32_t dutyCycle =
+            (clockSpeed > I2C_CLOCK_STANDARD_100KHZ) ? I2C_DUTYCYCLE_2 : halHandle->Init.DutyCycle;
+        if ((clockSpeed != halHandle->Init.ClockSpeed) || (dutyCycle != halHandle->Init.DutyCycle)) {
+            halHandle->Init.ClockSpeed = clockSpeed;
+            halHandle->Init.DutyCycle = dutyCycle;
+            if (HAL_I2C_Init(halHandle) != HAL_OK) {
+                return Fw::Success::FAILURE;
+            }
+        }
+    #endif
 
     this->m_instance = instance;
     this->m_transferMode = mode;
