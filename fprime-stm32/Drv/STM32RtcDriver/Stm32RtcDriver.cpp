@@ -7,7 +7,6 @@
 #include "fprime-stm32/Drv/STM32RtcDriver/Stm32RtcDriver.hpp"
 
 #include "Fw/Types/Assert.hpp"
-#include "fprime-stm32/Stm32Config.hpp"
 #include "rtc.h"
 
 namespace Drv {

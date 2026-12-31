@@ -9,6 +9,7 @@
 
 #include "Fw/Types/SuccessEnumAc.hpp"
 #include "fprime-stm32/Drv/STM32RtcDriver/Stm32RtcDriverComponentAc.hpp"
+#include <config/Stm32Config.hpp>
 
 namespace Drv {
 
