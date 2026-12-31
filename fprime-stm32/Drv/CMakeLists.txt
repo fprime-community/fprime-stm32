@@ -70,3 +70,18 @@ check_cxx_source_compiles("
 if(HARDWARE_SPI_ENABLED)
     add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/STM32SpiDriver")
 endif()
+
+# ==========================================
+# RTC Driver Check
+# ==========================================
+check_cxx_source_compiles("
+    #include \"Stm32Config.hpp\"
+    #if !defined(RTC_INSTANCE) || (RTC_INSTANCE == 0)
+    #error \"RTC is disabled\"
+    #endif
+    int main() { return 0; }
+ " HARDWARE_RTC_ENABLED)
+
+if(HARDWARE_RTC_ENABLED)
+    add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/STM32RtcDriver")
+endif()

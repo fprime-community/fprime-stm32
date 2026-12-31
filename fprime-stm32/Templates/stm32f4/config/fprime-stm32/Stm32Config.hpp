@@ -7,6 +7,13 @@
 #define STM32_CONFIG_HPP
 
 // ======================================================================
+// RTC peripheral instance
+// ======================================================================
+#ifndef RTC_INSTANCE
+#define RTC_INSTANCE (false) //!< Indicates whether the RTC peripheral instance is enabled
+#endif  // RTC_INSTANCE
+
+// ======================================================================
 // USART/UART peripheral instances
 // ======================================================================
 
