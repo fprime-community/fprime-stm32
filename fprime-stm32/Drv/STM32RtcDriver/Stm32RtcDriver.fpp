@@ -49,9 +49,7 @@ module Drv {
         # Parameters
         # ----------------------------------------------------------------------
 
-        @ Unix timestamp (seconds since 1970-01-01 00:00:00 UTC) of the active mission/constellation epoch.
-        @ Default 0 = standard Unix epoch. Example: 1399818235 = Iridium ERA2 (2014-05-11 14:23:55 UTC).
-        @ Autocoder automatically generates EPOCH_OFFSET_UNIX_SEC_PRM_SET and EPOCH_OFFSET_UNIX_SEC_PRM_SAVE.
+        @ Unix timestamp of the active mission/constellation epoch. Default 0 = standard Unix epoch.
         param EpochOffsetUnixSec: U32 default 0
 
         # ----------------------------------------------------------------------

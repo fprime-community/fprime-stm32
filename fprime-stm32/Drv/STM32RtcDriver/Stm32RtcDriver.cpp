@@ -26,6 +26,7 @@ RTC_HandleTypeDef* toHalHandle() {
 void Stm32RtcDriver::hwValidateConfig(U32 backupRegister) {
     RTC_HandleTypeDef* const halHandle = toHalHandle();
     FW_ASSERT(halHandle != nullptr);
+    FW_ASSERT(halHandle->Instance != nullptr);
     FW_ASSERT(backupRegister < RTC_BKP_NUMBER, static_cast<FwAssertArgType>(backupRegister));
 }
 
