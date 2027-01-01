@@ -168,7 +168,7 @@ void Stm32RtcDriver::timeGetPort_handler(FwIndexType portNum, Fw::Time& time) {
     RtcCalendar cal{};
     U32 halStatus = 0U;
     if (!this->hwGetTime(cal, halStatus)) {
-        // Strictly read-only: never emit events or telemetry inside timeGetPort_handler
+        // No events or telemetry here: timeCaller may be wired back to this port. Only the error counter changes.
         this->m_halErrorCount++;
         time.set(TimeBase::TB_NONE, 0U, 0U, 0U);
         return;
@@ -230,6 +230,12 @@ Drv::RtcStatus Stm32RtcDriver::applyTimeUpdate(U32 seconds, U32 useconds) {
     if (!this->hwSetTimeDate(cal, failedOp, halStatus)) {
         this->m_halErrorCount++;
         this->tlmWrite_HalErrorCount(this->m_halErrorCount);
+        if (failedOp == RtcHalOp::SET_DATE) {
+            // Time of day was written but the date was not: the calendar is no longer trustworthy
+            this->hwWriteBackupReg(this->m_backupRegister, 0U);
+            this->m_timeSynced = false;
+            this->tlmWrite_TimeSynced(false);
+        }
         this->log_WARNING_HI_RtcHalError(failedOp, halStatus);
         return Drv::RtcStatus::HAL_ERROR;
     }
@@ -238,7 +244,7 @@ Drv::RtcStatus Stm32RtcDriver::applyTimeUpdate(U32 seconds, U32 useconds) {
     this->m_timeSynced = true;
 
     this->tlmWrite_TimeSynced(true);
-    this->tlmWrite_LastSyncSeconds(seconds);
+    this->tlmWrite_LastSyncSeconds(static_cast<U32>(utcUnixSec - epochOffset));
     this->log_ACTIVITY_LO_RtcTimeSet(seconds, useconds);
     return Drv::RtcStatus::OK;
 }

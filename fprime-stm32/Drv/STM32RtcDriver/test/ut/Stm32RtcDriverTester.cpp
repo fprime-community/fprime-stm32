@@ -94,6 +94,9 @@ void Stm32RtcDriverTester::testOpenColdBootAndUnsyncedTime() {
     // Calls before open() must fail gracefully without touching hardware
     ASSERT_FALSE(this->component.isTimeSynced());
     ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Drv::RtcStatus::NOT_INITIALIZED);
+    this->sendCmd_SET_TIME(TEST_INSTANCE_ID, 1U, 1709164800U, 0U);
+    ASSERT_CMD_RESPONSE_SIZE(1);
+    ASSERT_CMD_RESPONSE(0, Stm32RtcDriverComponentBase::OPCODE_SET_TIME, 1U, Fw::CmdResponse::EXECUTION_ERROR);
 
     Fw::Time preOpenTime(TimeBase::TB_WORKSTATION_TIME, 0U, 123U, 456U);
     this->invoke_to_timeGetPort(0, preOpenTime);
@@ -192,6 +195,10 @@ void Stm32RtcDriverTester::testSetTimePortAndSubsecondRounding() {
     this->clearHistory();
     ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 500000U), Drv::RtcStatus::OK);
     ASSERT_EQ(Drv::Stm32RtcStub::state().calendar.seconds, 1U);
+    ASSERT_TLM_LastSyncSeconds_SIZE(1);
+    ASSERT_TLM_LastSyncSeconds(0, 1709164801U);
+    ASSERT_EVENTS_RtcTimeSet_SIZE(1);
+    ASSERT_EVENTS_RtcTimeSet(0, 1709164800U, 500000U);
 
     this->invoke_to_timeGetPort(0, now);
     ASSERT_EQ(now.getSeconds(), 1709164801U);

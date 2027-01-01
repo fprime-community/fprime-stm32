@@ -34,6 +34,8 @@
 
 `Stm32RtcDriver` is a **`passive`** component. In `lib/fprime-stm32`'s single-stack bare-metal cyclic executive, `Fw.Time` callers invoke `timeGetPort` synchronously inline when emitting events or telemetry. RTC register reads complete in microseconds without blocking loops, making a passive design optimal for RAM and latency.
 
+> **WARNING:** `setTime` and `SET_TIME` block the caller. If the RTC oscillator has stopped, the HAL waits 1 s before returning an error (up to 4 s across all four waits in one update), and no rate group runs meanwhile. Never call `setTime` while holding an `Os::Mutex` or from a `guarded` port: the STM32 mutex masks interrupts, so the HAL timeout cannot expire.
+
 ```mermaid
 flowchart LR
     Iridium["Onboard Time Source<br/>"] -->|setTime : Drv.RtcSetTime| RTC["Drv::Stm32RtcDriver<br/>(passive)"]
@@ -116,18 +118,18 @@ sequenceDiagram
 
 In deployments that wire `time connections instance rtcDriver`, `Stm32RtcDriver.timeCaller` connects back to `Stm32RtcDriver.timeGetPort`. To guarantee zero recursion or deadlock:
 
-* `timeGetPort_handler` is strictly read-only: it **never** emits events, writes telemetry, or acquires locks.
+* `timeGetPort_handler` **never** emits events or writes telemetry. Its only lock is the autocoded parameter mutex taken by `paramGet_EpochOffsetUnixSec`, which on STM32 masks interrupts while held and asserts if re-entered.
 * If `hwGetTime()` fails inside `timeGetPort_handler`, it returns `Fw::Time::ZERO` (and increments an internal counter) rather than emitting `RtcHalError` mid-timestamp lookup.
 
 ### 3.6 Hardware Abstraction & Host Testing Split
 
-Following `lib/fprime-stm32` driver conventions, the implementation splits into three source files sharing one HAL-free header (`STM32RtcDriver.hpp`):
+Following `lib/fprime-stm32` driver conventions, the implementation splits into three source files sharing one HAL-free header (`Stm32RtcDriver.hpp`):
 
 | File | Built On | Responsibility |
 | :--- | :--- | :--- |
-| `STM32RtcDriverCommon.cpp` | All platforms (target + host) | F´ port/command handlers, $O(1)$ calendar math, microsecond math, parameter reads, telemetry/event logic. |
-| `STM32RtcDriver.cpp` | `stm32*` targets | Includes CubeMX's `rtc.h`, resolves `&hrtc` via `RTC_INSTANCE`, implements `hwGetTime()`, `hwSetTimeDate()`, `hwReadBackupReg()`, `hwWriteBackupReg()`. |
-| `STM32RtcDriverStub.cpp` | Host (`Linux`/`Darwin`) | In-memory simulated RTC clock and backup register array with fault-injection hooks for GTest unit tests. |
+| `Stm32RtcDriverCommon.cpp` | All platforms (target + host) | F´ port/command handlers, $O(1)$ calendar math, microsecond math, parameter reads, telemetry/event logic. |
+| `Stm32RtcDriver.cpp` | `stm32*` targets | Includes CubeMX's `rtc.h`, resolves `&hrtc` via `RTC_INSTANCE`, implements `hwGetTime()`, `hwSetTimeDate()`, `hwReadBackupReg()`, `hwWriteBackupReg()`. |
+| `Stm32RtcDriverStub.cpp` | Host (`Linux`/`Darwin`) | In-memory simulated RTC clock and backup register array with fault-injection hooks for GTest unit tests. |
 
 ---
 
@@ -180,7 +182,7 @@ Following `lib/fprime-stm32` driver conventions, the implementation splits into 
 | `RtcBackupLost` | `WARNING_HI` | — | Emitted in `open()` when backup marker is absent (cold boot / VBAT lost). |
 | `RtcTimeSet` | `ACTIVITY_LO` | `seconds, useconds` | Emitted after a successful `setTime` port call or `SET_TIME` command. |
 | `RtcInvalidTime` | `WARNING_HI` | `seconds, useconds` | Emitted when input `useconds >= 1,000,000` or resulting UTC date is outside `2000–2099`. |
-| `RtcHalError` | `WARNING_HI` | `op: RtcHalOp, halStatus: U32` | Emitted when an STM32 HAL RTC call returns non-`HAL_OK`. |
+| `RtcHalError` | `WARNING_HI` | `op: RtcHalOp, halStatus: U32` | Emitted when an STM32 HAL RTC call returns non-`HAL_OK` in `open()`, `setTime` or `SET_TIME`. Read failures inside `timeGetPort` emit no event (§3.5); they only increment `HalErrorCount`. |
 
 ---
 
@@ -194,7 +196,7 @@ Following `lib/fprime-stm32` driver conventions, the implementation splits into 
 #define RTC_INSTANCE true
 ```
 
-Calling `open()` when `RTC_INSTANCE` is `false` triggers `FW_ASSERT` on the `nullptr` handle returned by `toHalHandle()`.
+When `RTC_INSTANCE` is `false`, `Drv/CMakeLists.txt` does not add the `STM32RtcDriver` module, so a topology that instantiates the driver fails at build time. `open()` additionally asserts on a `nullptr` handle from `toHalHandle()`.
 
 ### 5.2 CubeMX `.ioc` & `MX_RTC_Init()` Guard
 
@@ -221,7 +223,7 @@ Replace `osTime` with `rtcDriver` in the deployment's `topology.fpp`:
 time connections instance rtcDriver
 ```
 
-In `Topology.cpp`, call `rtcDriver.open(...)` during `configureTopology()` after `MX_RTC_Init()` and `loadParameters()`.
+In `Topology.cpp`, call `rtcDriver.open(...)` from `setupTopology()` after `loadParameters()` and before `startTasks()`. Do not call it from `configureTopology()`, which runs before parameters are loaded.
 
 ---
 
@@ -233,7 +235,7 @@ Host-native GTest unit tests live in `fprime-stm32/Drv/STM32RtcDriver/test/ut/` 
 * **Epoch offset math**: Unix epoch (`0`) and non-zero mission epochs, including `utcUnixSec < EpochOffsetUnixSec` underflow clamping.
 * **Sub-second math**: `SubSeconds == SecondFraction` (`0 µs`), `SubSeconds == 0` (max sub-second), midpoint values, and `SubSeconds > SecondFraction` clamp.
 * **VBAT recovery**: `open()` with magic marker pre-populated vs. cleared, verifying `TimeBase` transition (`TB_NONE` → configured `timeBase`) and emitted events/telemetry.
-* **HAL fault injection**: Stub returning error on `hwGetTime`, `hwSetTimeDate`, and backup register writes, verifying `RtcStatus::HAL_ERROR`, `HalErrorCount`, and `RtcHalError` events.
+* **HAL fault injection**: Stub returning error on `hwGetTime` and on the time and date halves of `hwSetTimeDate`, verifying `RtcStatus::HAL_ERROR`, `HalErrorCount`, and `RtcHalError` events. Backup register write failures are not injectable.
 
 ---
 
@@ -243,4 +245,4 @@ Host-native GTest unit tests live in `fprime-stm32/Drv/STM32RtcDriver/test/ut/` 
 * **Sub-second Write Granularity**: `HAL_RTC_SetTime()` does not write `SubSeconds` directly to `RTC_SSR`; entering RTC initialization mode resets `RTC_SSR` to `PREDIV_S`. Consequently, `setTime`/`SET_TIME` validates `useconds < 1,000,000` (and rounds to the nearest second if `useconds >= 500,000`), while sub-second alignment is bounded to $\pm 0.5\text{ s}$ unless `HAL_RTCEx_SetSynchroShift()` is added in a future revision.
 * **Sub-second Read Step Size**: Microsecond resolution depends on CubeMX prescalers (`PREDIV_A = 127, PREDIV_S = 255` yields ~3.9 ms steps; `PREDIV_A = 0, PREDIV_S = 32767` yields ~30.5 µs steps at slightly higher VBAT current).
 * **No Hardware RTC Alarms in v1**: Alarm A/B interrupts and low-power Stop/Standby wakeup are out of scope for v1; time-tagged mission actions should use F´ command sequencing over `Fw.Time`.
-* **Parameter Persistence Dependency**: `EpochOffsetUnixSec` persistence across resets relies on `Svc.PrmDb` being backed by non-volatile storage; if a deployment uses RAM-only `MicroFs`, the compiled FPP `default` value is restored on reboot.
+* **Parameter Persistence Dependency**: `EpochOffsetUnixSec` persistence across resets relies on `Svc.PrmDb` being backed by non-volatile storage; if a deployment uses RAM-only `MicroFs`, the compiled FPP `default` value is restored on reboot. **WARNING:** if the RTC itself survives that reset, `TimeSynced` stays `true` and reported time jumps forward by the lost offset under the same `TimeBase` (1,399,818,235 s for Iridium ERA2). In such deployments, set `EpochOffsetUnixSec` again after every reset before relying on time.

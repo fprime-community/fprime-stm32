@@ -42,7 +42,7 @@ class Stm32RtcDriver final : public Stm32RtcDriverComponentBase {
     // ----------------------------------------------------------------------
 
     //! Construct Stm32RtcDriver object
-    Stm32RtcDriver(const char* const compName  //!< The component name
+    explicit Stm32RtcDriver(const char* const compName  //!< The component name
     );
 
     //! Destroy Stm32RtcDriver object
