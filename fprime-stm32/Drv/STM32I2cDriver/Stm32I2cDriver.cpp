@@ -1,10 +1,10 @@
 // ======================================================================
 // \title  Stm32I2cDriver.cpp
 // \author ivanlara
-// \brief  HAL boundary for the STM32H7 I2C blocking master driver (real
-//         hardware implementation, stm32h7 target only). This is the only
-//         file in this driver allowed to include i2c.h/HAL_I2C_* -- see
-//         Stm32I2cDriverStub.cpp for the host unit-test stand-in.
+// \brief  HAL boundary for the STM32H7/F4 I2C blocking master driver.
+//         This is the only file in this driver allowed to include 
+//         i2c.h/HAL_I2C_* -- see Stm32I2cDriverStub.cpp for the host 
+//         unit-test stand-in.
 // ======================================================================
 
 #include <fprime-stm32/Drv/STM32I2cDriver/Stm32I2cDriver.hpp>
@@ -193,29 +193,37 @@ Fw::Success Stm32I2cDriver ::open(I2cInstance instance, I2cBusSpeed busSpeed, Tr
         callInstanceInit(instance);
     }
 
-    #if defined(I2C_TIMINGR_PRESC)
-        const uint32_t timing = toTiming(busSpeed);
-        if (timing != halHandle->Init.Timing) {
-            halHandle->Init.Timing = timing;
-            if (HAL_I2C_Init(halHandle) != HAL_OK) {
-                return Fw::Success::FAILURE;
-            }
-        }
-    #else
-        const uint32_t clockSpeed = toClockSpeedHz(busSpeed);
-        if (clockSpeed == 0U) {
+#if defined(I2C_TIMINGR_PRESC)
+    const uint32_t timing = toTiming(busSpeed);
+    if (timing != halHandle->Init.Timing) {
+        halHandle->Init.Timing = timing;
+        if (HAL_I2C_Init(halHandle) != HAL_OK) {
             return Fw::Success::FAILURE;
         }
-        const uint32_t dutyCycle =
-            (clockSpeed > I2C_CLOCK_STANDARD_100KHZ) ? I2C_DUTYCYCLE_2 : halHandle->Init.DutyCycle;
+    }
+#else
+    const uint32_t clockSpeed = toClockSpeedHz(busSpeed);
+    if (clockSpeed == 0U) {
+        return Fw::Success::FAILURE;
+    }
+    
+    // I2Cv1 only uses DutyCycle above 100 kHz: force 2:1 (Tlow/Thigh) in fast mode and keep the
+    // handle's current value in standard mode so it never triggers a re-init on its own.
+    const uint32_t dutyCycle =
+        (clockSpeed > I2C_CLOCK_STANDARD_100KHZ) ? I2C_DUTYCYCLE_2 : halHandle->Init.DutyCycle;
+    
         if ((clockSpeed != halHandle->Init.ClockSpeed) || (dutyCycle != halHandle->Init.DutyCycle)) {
-            halHandle->Init.ClockSpeed = clockSpeed;
-            halHandle->Init.DutyCycle = dutyCycle;
-            if (HAL_I2C_Init(halHandle) != HAL_OK) {
-                return Fw::Success::FAILURE;
-            }
+        const uint32_t previousClockSpeed = halHandle->Init.ClockSpeed;
+        const uint32_t previousDutyCycle = halHandle->Init.DutyCycle;
+        halHandle->Init.ClockSpeed = clockSpeed;
+        halHandle->Init.DutyCycle = dutyCycle;
+        if (HAL_I2C_Init(halHandle) != HAL_OK) {
+            halHandle->Init.ClockSpeed = previousClockSpeed;
+            halHandle->Init.DutyCycle = previousDutyCycle;
+            return Fw::Success::FAILURE;
         }
-    #endif
+    }
+#endif
 
     this->m_instance = instance;
     this->m_transferMode = mode;
