@@ -172,8 +172,8 @@ Following `lib/fprime-stm32` driver conventions, the implementation splits into 
 | Mnemonic | Arguments | Kind | Description |
 | :--- | :--- | :--- | :--- |
 | `SET_TIME` | `seconds: U32`, `useconds: U32` | `sync` | Sets the RTC to `EpochOffsetUnixSec + seconds`, writes the VBAT backup marker, and marks time synchronized. |
-| `EPOCH_OFFSET_UNIX_SEC_PRM_SET` | `val: U32` | Autocoded | Updates `EpochOffsetUnixSec` in RAM. |
-| `EPOCH_OFFSET_UNIX_SEC_PRM_SAVE` | — | Autocoded | Persists `EpochOffsetUnixSec` to `Svc.PrmDb`. |
+| `EPOCHOFFSETUNIXSEC_PRM_SET` | `val: U32` | Autocoded | Updates `EpochOffsetUnixSec` in RAM. |
+| `EPOCHOFFSETUNIXSEC_PRM_SAVE` | — | Autocoded | Persists `EpochOffsetUnixSec` to `Svc.PrmDb`. |
 
 ### 4.4 Parameters
 
