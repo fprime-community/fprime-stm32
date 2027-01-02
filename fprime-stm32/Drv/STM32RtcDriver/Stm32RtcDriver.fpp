@@ -1,4 +1,4 @@
-module Drv {
+module Stm32 {
 
     @ Return status for synchronous RTC time updates
     enum RtcStatus : U8 {
@@ -56,7 +56,7 @@ module Drv {
         # Telemetry
         # ----------------------------------------------------------------------
 
-        @ True if RTC survived VBAT power loss at boot or was synchronized via setTime/SET_TIME
+        @ True if the backup marker was recovered at boot or the RTC was synchronized via setTime/SET_TIME
         telemetry TimeSynced: bool
 
         @ Last epoch-relative second value written to the RTC
@@ -69,7 +69,7 @@ module Drv {
         # Events
         # ----------------------------------------------------------------------
 
-        @ Emitted in open() when the backup register magic marker confirms VBAT kept the RTC running
+        @ Emitted in open() when the backup register magic marker is present
         event RtcRecoveredFromBackup(
             year: U16
             month: U8
@@ -77,7 +77,7 @@ module Drv {
             hour: U8
             minute: U8
             second: U8
-        ) severity activity low format "RTC recovered from VBAT: {}-{}-{} {}:{}:{}"
+        ) severity activity low format "RTC backup marker present: {}-{}-{} {}:{}:{}"
 
         @ Emitted in open() when the backup register marker is missing (cold boot / VBAT lost)
         event RtcBackupLost() severity warning high format "RTC backup marker missing; time unsynchronized"
@@ -94,11 +94,17 @@ module Drv {
             useconds: U32
         ) severity warning high format "Rejected invalid RTC time: {}.{} s"
 
+        @ Emitted when SET_TIME is received before open()
+        event RtcNotInitialized(
+            seconds: U32
+            useconds: U32
+        ) severity warning high format "RTC not initialized; rejected time {}.{} s"
+
         @ Emitted when an STM32 HAL RTC call fails
         event RtcHalError(
             op: RtcHalOp
-            halStatus: U32
-        ) severity warning high format "RTC HAL error on op {} (status {})"
+            halStatus: U32 @< HAL status, or actual register value for BACKUP_REG
+        ) severity warning high format "RTC error on op {} (detail {})"
 
         # ----------------------------------------------------------------------
         # Standard F Prime Ports

@@ -6,7 +6,7 @@
 
 #include "fprime-stm32/Drv/STM32RtcDriver/Stm32RtcDriver.hpp"
 
-namespace Drv {
+namespace Stm32 {
 
 constexpr U32 Stm32RtcDriver::BACKUP_MAGIC;
 constexpr U64 Stm32RtcDriver::MIN_RTC_UNIX_SEC;
@@ -76,17 +76,16 @@ Fw::Success Stm32RtcDriver::open(TimeBase timeBase, U32 backupRegister) {
     this->m_isOpen = true;
 
     const U32 marker = this->hwReadBackupReg(this->m_backupRegister);
-    if (marker == BACKUP_MAGIC) {
-        RtcCalendar cal{};
-        U32 halStatus = 0U;
-        if (this->hwGetTime(cal, halStatus)) {
-            this->m_timeSynced = true;
-            this->tlmWrite_TimeSynced(true);
-            this->log_ACTIVITY_LO_RtcRecoveredFromBackup(
-                cal.year, cal.month, cal.day, cal.hours, cal.minutes, cal.seconds);
-            return Fw::Success::SUCCESS;
-        }
+    if (marker != BACKUP_MAGIC) {
+        this->m_timeSynced = false;
+        this->tlmWrite_TimeSynced(false);
+        this->log_WARNING_HI_RtcBackupLost();
+        return Fw::Success::SUCCESS;
+    }
 
+    RtcCalendar cal{};
+    U32 halStatus = 0U;
+    if (!this->hwGetTime(cal, halStatus)) {
         this->m_timeSynced = false;
         this->m_halErrorCount++;
         this->tlmWrite_TimeSynced(false);
@@ -95,9 +94,10 @@ Fw::Success Stm32RtcDriver::open(TimeBase timeBase, U32 backupRegister) {
         return Fw::Success::FAILURE;
     }
 
-    this->m_timeSynced = false;
-    this->tlmWrite_TimeSynced(false);
-    this->log_WARNING_HI_RtcBackupLost();
+    this->m_timeSynced = true;
+    this->tlmWrite_TimeSynced(true);
+    this->log_ACTIVITY_LO_RtcRecoveredFromBackup(
+        cal.year, cal.month, cal.day, cal.hours, cal.minutes, cal.seconds);
     return Fw::Success::SUCCESS;
 }
 
@@ -152,7 +152,7 @@ U32 Stm32RtcDriver::computeMicroseconds(U32 subSeconds, U32 secondFraction) {
 // Handler implementations for typed input ports
 // ----------------------------------------------------------------------
 
-Drv::RtcStatus Stm32RtcDriver::setTime_handler(FwIndexType portNum, U32 seconds, U32 useconds) {
+Stm32::RtcStatus Stm32RtcDriver::setTime_handler(FwIndexType portNum, U32 seconds, U32 useconds) {
     (void)portNum;
     return this->applyTimeUpdate(seconds, useconds);
 }
@@ -189,12 +189,15 @@ void Stm32RtcDriver::timeGetPort_handler(FwIndexType portNum, Fw::Time& time) {
 // ----------------------------------------------------------------------
 
 void Stm32RtcDriver::SET_TIME_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U32 seconds, U32 useconds) {
-    const Drv::RtcStatus status = this->applyTimeUpdate(seconds, useconds);
+    const Stm32::RtcStatus status = this->applyTimeUpdate(seconds, useconds);
 
     Fw::CmdResponse response = Fw::CmdResponse::OK;
-    if (status == Drv::RtcStatus::INVALID_TIME) {
+    if (status == Stm32::RtcStatus::INVALID_TIME) {
         response = Fw::CmdResponse::VALIDATION_ERROR;
-    } else if (status != Drv::RtcStatus::OK) {
+    } else if (status != Stm32::RtcStatus::OK) {
+        if (status == Stm32::RtcStatus::NOT_INITIALIZED) {
+            this->log_WARNING_HI_RtcNotInitialized(seconds, useconds);
+        }
         response = Fw::CmdResponse::EXECUTION_ERROR;
     }
 
@@ -205,14 +208,14 @@ void Stm32RtcDriver::SET_TIME_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U32 se
 // Internal helpers
 // ----------------------------------------------------------------------
 
-Drv::RtcStatus Stm32RtcDriver::applyTimeUpdate(U32 seconds, U32 useconds) {
+Stm32::RtcStatus Stm32RtcDriver::applyTimeUpdate(U32 seconds, U32 useconds) {
     if (!this->m_isOpen) {
-        return Drv::RtcStatus::NOT_INITIALIZED;
+        return Stm32::RtcStatus::NOT_INITIALIZED;
     }
 
     if (useconds > MAX_USECONDS) {
         this->log_WARNING_HI_RtcInvalidTime(seconds, useconds);
-        return Drv::RtcStatus::INVALID_TIME;
+        return Stm32::RtcStatus::INVALID_TIME;
     }
 
     const U64 epochOffset = static_cast<U64>(this->getEpochOffsetUnixSec());
@@ -222,7 +225,11 @@ Drv::RtcStatus Stm32RtcDriver::applyTimeUpdate(U32 seconds, U32 useconds) {
     RtcCalendar cal{};
     if (!Stm32RtcDriver::unixSecondsToCalendar(utcUnixSec, cal)) {
         this->log_WARNING_HI_RtcInvalidTime(seconds, useconds);
-        return Drv::RtcStatus::INVALID_TIME;
+        return Stm32::RtcStatus::INVALID_TIME;
+    }
+
+    if (!this->updateBackupMarker(0U)) {
+        return Stm32::RtcStatus::HAL_ERROR;
     }
 
     RtcHalOp failedOp = RtcHalOp::SET_TIME;
@@ -230,23 +237,35 @@ Drv::RtcStatus Stm32RtcDriver::applyTimeUpdate(U32 seconds, U32 useconds) {
     if (!this->hwSetTimeDate(cal, failedOp, halStatus)) {
         this->m_halErrorCount++;
         this->tlmWrite_HalErrorCount(this->m_halErrorCount);
-        if (failedOp == RtcHalOp::SET_DATE) {
-            // Time of day was written but the date was not: the calendar is no longer trustworthy
-            this->hwWriteBackupReg(this->m_backupRegister, 0U);
-            this->m_timeSynced = false;
-            this->tlmWrite_TimeSynced(false);
-        }
+        this->m_timeSynced = false;
+        this->tlmWrite_TimeSynced(false);
         this->log_WARNING_HI_RtcHalError(failedOp, halStatus);
-        return Drv::RtcStatus::HAL_ERROR;
+        return Stm32::RtcStatus::HAL_ERROR;
     }
 
-    this->hwWriteBackupReg(this->m_backupRegister, BACKUP_MAGIC);
+    if (!this->updateBackupMarker(BACKUP_MAGIC)) {
+        return Stm32::RtcStatus::HAL_ERROR;
+    }
     this->m_timeSynced = true;
 
     this->tlmWrite_TimeSynced(true);
     this->tlmWrite_LastSyncSeconds(static_cast<U32>(utcUnixSec - epochOffset));
     this->log_ACTIVITY_LO_RtcTimeSet(seconds, useconds);
-    return Drv::RtcStatus::OK;
+    return Stm32::RtcStatus::OK;
+}
+
+bool Stm32RtcDriver::updateBackupMarker(U32 value) {
+    this->hwWriteBackupReg(this->m_backupRegister, value);
+    const U32 marker = this->hwReadBackupReg(this->m_backupRegister);
+    if (marker != value) {
+        this->m_timeSynced = false;
+        this->m_halErrorCount++;
+        this->tlmWrite_TimeSynced(false);
+        this->tlmWrite_HalErrorCount(this->m_halErrorCount);
+        this->log_WARNING_HI_RtcHalError(RtcHalOp::BACKUP_REG, marker);
+        return false;
+    }
+    return true;
 }
 
 U32 Stm32RtcDriver::getEpochOffsetUnixSec() {
@@ -258,4 +277,4 @@ U32 Stm32RtcDriver::getEpochOffsetUnixSec() {
     return 0U;
 }
 
-}  // namespace Drv
+}  // namespace Stm32

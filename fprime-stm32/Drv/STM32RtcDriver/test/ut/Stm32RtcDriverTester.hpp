@@ -10,7 +10,7 @@
 #include "fprime-stm32/Drv/STM32RtcDriver/Stm32RtcDriver.hpp"
 #include "fprime-stm32/Drv/STM32RtcDriver/Stm32RtcDriverGTestBase.hpp"
 
-namespace Drv {
+namespace Stm32 {
 
 class Stm32RtcDriverTester final : public Stm32RtcDriverGTestBase {
   public:
@@ -84,6 +84,6 @@ class Stm32RtcDriverTester final : public Stm32RtcDriverGTestBase {
     Stm32RtcDriver component;
 };
 
-}  // namespace Drv
+}  // namespace Stm32
 
 #endif

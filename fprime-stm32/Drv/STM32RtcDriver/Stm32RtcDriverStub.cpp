@@ -8,7 +8,7 @@
 
 #include "Fw/Types/Assert.hpp"
 
-namespace Drv {
+namespace Stm32 {
 namespace Stm32RtcStub {
 
 namespace {
@@ -47,6 +47,11 @@ bool Stm32RtcDriver::hwSetTimeDate(const RtcCalendar& cal, RtcHalOp& failedOpOut
         halStatusOut = st.injectedHalStatus;
         return false;
     }
+    st.calendar.hours = cal.hours;
+    st.calendar.minutes = cal.minutes;
+    st.calendar.seconds = cal.seconds;
+    // Entering STM32 RTC init mode resets SSR back to SecondFraction (0 us)
+    st.calendar.subSeconds = st.calendar.secondFraction;
     if (st.failSetDate) {
         failedOpOut = RtcHalOp::SET_DATE;
         halStatusOut = st.injectedHalStatus;
@@ -56,11 +61,6 @@ bool Stm32RtcDriver::hwSetTimeDate(const RtcCalendar& cal, RtcHalOp& failedOpOut
     st.calendar.month = cal.month;
     st.calendar.day = cal.day;
     st.calendar.weekday = cal.weekday;
-    st.calendar.hours = cal.hours;
-    st.calendar.minutes = cal.minutes;
-    st.calendar.seconds = cal.seconds;
-    // Entering STM32 RTC init mode resets SSR back to SecondFraction (0 us)
-    st.calendar.subSeconds = st.calendar.secondFraction;
     halStatusOut = 0U;
     return true;
 }
@@ -72,7 +72,9 @@ U32 Stm32RtcDriver::hwReadBackupReg(U32 backupRegister) {
 
 void Stm32RtcDriver::hwWriteBackupReg(U32 backupRegister, U32 value) {
     FW_ASSERT(backupRegister < Stm32RtcStub::MAX_BACKUP_REGS, static_cast<FwAssertArgType>(backupRegister));
-    Stm32RtcStub::state().backupRegs[backupRegister] = value;
+    if (!Stm32RtcStub::state().failBackupWrite) {
+        Stm32RtcStub::state().backupRegs[backupRegister] = value;
+    }
 }
 
-}  // namespace Drv
+}  // namespace Stm32

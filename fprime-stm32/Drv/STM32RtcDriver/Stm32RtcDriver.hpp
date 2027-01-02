@@ -11,7 +11,7 @@
 #include "fprime-stm32/Drv/STM32RtcDriver/Stm32RtcDriverComponentAc.hpp"
 #include <config/Stm32Config.hpp>
 
-namespace Drv {
+namespace Stm32 {
 
 //! Hardware-independent UTC calendar + sub-second snapshot crossing the HAL boundary
 struct RtcCalendar {
@@ -81,7 +81,7 @@ class Stm32RtcDriver final : public Stm32RtcDriverComponentBase {
     // ----------------------------------------------------------------------
 
     //! Handler implementation for setTime
-    Drv::RtcStatus setTime_handler(FwIndexType portNum,  //!< The port number
+    Stm32::RtcStatus setTime_handler(FwIndexType portNum,  //!< The port number
                                    U32 seconds,          //!< Seconds elapsed since active EpochOffsetUnixSec
                                    U32 useconds          //!< Microseconds [0, 999999]
                                    ) override;
@@ -107,7 +107,10 @@ class Stm32RtcDriver final : public Stm32RtcDriverComponentBase {
     // ----------------------------------------------------------------------
 
     //! Shared implementation for setTime port and SET_TIME command
-    Drv::RtcStatus applyTimeUpdate(U32 seconds, U32 useconds);
+    Stm32::RtcStatus applyTimeUpdate(U32 seconds, U32 useconds);
+
+    //! Write and verify the backup validity marker
+    bool updateBackupMarker(U32 value);
 
     //! Read active EpochOffsetUnixSec parameter (defaults safely to 0 before PrmDb is ready)
     U32 getEpochOffsetUnixSec();
@@ -155,6 +158,7 @@ struct State {
     bool failGetTime = false;
     bool failSetTime = false;
     bool failSetDate = false;
+    bool failBackupWrite = false;
     U32 injectedHalStatus = 1U;  //!< HAL_ERROR
 };
 
@@ -166,6 +170,6 @@ State& state();
 
 }  // namespace Stm32RtcStub
 
-}  // namespace Drv
+}  // namespace Stm32
 
 #endif

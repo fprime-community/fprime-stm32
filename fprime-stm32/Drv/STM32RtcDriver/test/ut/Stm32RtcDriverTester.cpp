@@ -6,7 +6,7 @@
 
 #include "Stm32RtcDriverTester.hpp"
 
-namespace Drv {
+namespace Stm32 {
 
 // ----------------------------------------------------------------------
 // Construction and destruction
@@ -15,7 +15,7 @@ namespace Drv {
 Stm32RtcDriverTester::Stm32RtcDriverTester()
     : Stm32RtcDriverGTestBase("Stm32RtcDriverTester", Stm32RtcDriverTester::MAX_HISTORY_SIZE),
       component("Stm32RtcDriver") {
-    Drv::Stm32RtcStub::reset();
+    Stm32::Stm32RtcStub::reset();
     this->initComponents();
     this->connectPorts();
 }
@@ -93,10 +93,12 @@ void Stm32RtcDriverTester::testComputeMicroseconds() {
 void Stm32RtcDriverTester::testOpenColdBootAndUnsyncedTime() {
     // Calls before open() must fail gracefully without touching hardware
     ASSERT_FALSE(this->component.isTimeSynced());
-    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Drv::RtcStatus::NOT_INITIALIZED);
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Stm32::RtcStatus::NOT_INITIALIZED);
     this->sendCmd_SET_TIME(TEST_INSTANCE_ID, 1U, 1709164800U, 0U);
     ASSERT_CMD_RESPONSE_SIZE(1);
     ASSERT_CMD_RESPONSE(0, Stm32RtcDriverComponentBase::OPCODE_SET_TIME, 1U, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EVENTS_RtcNotInitialized_SIZE(1);
+    ASSERT_EVENTS_RtcNotInitialized(0, 1709164800U, 0U);
 
     Fw::Time preOpenTime(TimeBase::TB_WORKSTATION_TIME, 0U, 123U, 456U);
     this->invoke_to_timeGetPort(0, preOpenTime);
@@ -115,7 +117,7 @@ void Stm32RtcDriverTester::testOpenColdBootAndUnsyncedTime() {
     ASSERT_EVENTS_RtcBackupLost_SIZE(1);
 
     // Unsynchronized timeGetPort still reads advancing hardware RTC but tags TB_NONE
-    auto& st = Drv::Stm32RtcStub::state();
+    auto& st = Stm32::Stm32RtcStub::state();
     st.calendar.year = 2000U;
     st.calendar.month = 1U;
     st.calendar.day = 1U;
@@ -133,7 +135,7 @@ void Stm32RtcDriverTester::testOpenColdBootAndUnsyncedTime() {
 }
 
 void Stm32RtcDriverTester::testOpenWarmBootVbatRecovery() {
-    auto& st = Drv::Stm32RtcStub::state();
+    auto& st = Stm32::Stm32RtcStub::state();
     st.backupRegs[19U] = Stm32RtcDriver::BACKUP_MAGIC;
     st.calendar.year = 2026U;
     st.calendar.month = 5U;
@@ -168,14 +170,14 @@ void Stm32RtcDriverTester::testSetTimePortAndSubsecondRounding() {
 
     // 2024-02-29 00:00:00.250000 UTC (< 500,000 us -> no rounding up)
     this->clearHistory();
-    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 250000U), Drv::RtcStatus::OK);
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 250000U), Stm32::RtcStatus::OK);
     ASSERT_TRUE(this->component.isTimeSynced());
-    ASSERT_EQ(Drv::Stm32RtcStub::state().backupRegs[BACKUP_REG], Stm32RtcDriver::BACKUP_MAGIC);
-    ASSERT_EQ(Drv::Stm32RtcStub::state().calendar.year, 2024U);
-    ASSERT_EQ(Drv::Stm32RtcStub::state().calendar.month, 2U);
-    ASSERT_EQ(Drv::Stm32RtcStub::state().calendar.day, 29U);
-    ASSERT_EQ(Drv::Stm32RtcStub::state().calendar.weekday, 4U);
-    ASSERT_EQ(Drv::Stm32RtcStub::state().calendar.seconds, 0U);
+    ASSERT_EQ(Stm32::Stm32RtcStub::state().backupRegs[BACKUP_REG], Stm32RtcDriver::BACKUP_MAGIC);
+    ASSERT_EQ(Stm32::Stm32RtcStub::state().calendar.year, 2024U);
+    ASSERT_EQ(Stm32::Stm32RtcStub::state().calendar.month, 2U);
+    ASSERT_EQ(Stm32::Stm32RtcStub::state().calendar.day, 29U);
+    ASSERT_EQ(Stm32::Stm32RtcStub::state().calendar.weekday, 4U);
+    ASSERT_EQ(Stm32::Stm32RtcStub::state().calendar.seconds, 0U);
 
     ASSERT_TLM_TimeSynced_SIZE(1);
     ASSERT_TLM_TimeSynced(0, true);
@@ -193,8 +195,8 @@ void Stm32RtcDriverTester::testSetTimePortAndSubsecondRounding() {
 
     // >= 500,000 us rounds up to nearest whole second
     this->clearHistory();
-    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 500000U), Drv::RtcStatus::OK);
-    ASSERT_EQ(Drv::Stm32RtcStub::state().calendar.seconds, 1U);
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 500000U), Stm32::RtcStatus::OK);
+    ASSERT_EQ(Stm32::Stm32RtcStub::state().calendar.seconds, 1U);
     ASSERT_TLM_LastSyncSeconds_SIZE(1);
     ASSERT_TLM_LastSyncSeconds(0, 1709164801U);
     ASSERT_EVENTS_RtcTimeSet_SIZE(1);
@@ -259,8 +261,8 @@ void Stm32RtcDriverTester::testEpochOffsetIridiumEra2() {
 
     // Setting epoch-relative time 0 writes 2014-05-11 14:23:55 UTC to STM32 hardware registers
     this->clearHistory();
-    ASSERT_EQ(this->invoke_to_setTime(0, 0U, 0U), Drv::RtcStatus::OK);
-    const auto& cal = Drv::Stm32RtcStub::state().calendar;
+    ASSERT_EQ(this->invoke_to_setTime(0, 0U, 0U), Stm32::RtcStatus::OK);
+    const auto& cal = Stm32::Stm32RtcStub::state().calendar;
     ASSERT_EQ(cal.year, 2014U);
     ASSERT_EQ(cal.month, 5U);
     ASSERT_EQ(cal.day, 11U);
@@ -274,7 +276,7 @@ void Stm32RtcDriverTester::testEpochOffsetIridiumEra2() {
     ASSERT_EQ(now.getSeconds(), 0U);
 
     // Setting +1000 s after ERA2 reads back as 1000 s
-    ASSERT_EQ(this->invoke_to_setTime(0, 1000U, 0U), Drv::RtcStatus::OK);
+    ASSERT_EQ(this->invoke_to_setTime(0, 1000U, 0U), Stm32::RtcStatus::OK);
     this->invoke_to_timeGetPort(0, now);
     ASSERT_EQ(now.getSeconds(), 1000U);
 
@@ -291,7 +293,7 @@ void Stm32RtcDriverTester::testEpochOffsetIridiumEra2() {
     // Underflow clamp: if HW RTC is earlier than EpochOffsetUnixSec, clamp to 0 instead of wrapping
     this->paramSet_EpochOffsetUnixSec(IRIDIUM_ERA2, Fw::ParamValid::VALID);
     this->paramSend_EpochOffsetUnixSec(TEST_INSTANCE_ID, 11U);
-    auto& st = Drv::Stm32RtcStub::state();
+    auto& st = Stm32::Stm32RtcStub::state();
     st.calendar.year = 2000U;
     st.calendar.month = 1U;
     st.calendar.day = 1U;
@@ -304,7 +306,7 @@ void Stm32RtcDriverTester::testEpochOffsetIridiumEra2() {
 }
 
 void Stm32RtcDriverTester::testHalErrorHandling() {
-    auto& st = Drv::Stm32RtcStub::state();
+    auto& st = Stm32::Stm32RtcStub::state();
 
     // 1. Warm boot open() fails if HAL_RTC_GetTime fails
     st.backupRegs[0U] = Stm32RtcDriver::BACKUP_MAGIC;
@@ -320,7 +322,7 @@ void Stm32RtcDriverTester::testHalErrorHandling() {
     ASSERT_TLM_HalErrorCount(0, 1U);
     ASSERT_EVENTS_SIZE(1);
     ASSERT_EVENTS_RtcHalError_SIZE(1);
-    ASSERT_EVENTS_RtcHalError(0, Drv::RtcHalOp::GET_TIME, 1U);
+    ASSERT_EVENTS_RtcHalError(0, Stm32::RtcHalOp::GET_TIME, 1U);
 
     // 2. timeGetPort on HAL read error must be strictly read-only (zero events, zero telemetry)
     this->clearHistory();
@@ -339,29 +341,70 @@ void Stm32RtcDriverTester::testHalErrorHandling() {
     st.injectedHalStatus = 3U;
 
     this->clearHistory();
-    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Drv::RtcStatus::HAL_ERROR);
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Stm32::RtcStatus::HAL_ERROR);
     ASSERT_EQ(st.backupRegs[0U], 0U);
     ASSERT_FALSE(this->component.isTimeSynced());
     ASSERT_TLM_HalErrorCount_SIZE(1);
     ASSERT_TLM_HalErrorCount(0, 3U);  // 1 (open) + 1 (timeGetPort) + 1 (setTime)
     ASSERT_EVENTS_SIZE(1);
     ASSERT_EVENTS_RtcHalError_SIZE(1);
-    ASSERT_EVENTS_RtcHalError(0, Drv::RtcHalOp::SET_TIME, 3U);
+    ASSERT_EVENTS_RtcHalError(0, Stm32::RtcHalOp::SET_TIME, 3U);
 
-    // 4. SET_TIME command HAL_RTC_SetDate error returns EXECUTION_ERROR
+    // 4. A date failure after setting the time invalidates an already synchronized clock
     st.failSetTime = false;
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Stm32::RtcStatus::OK);
+    ASSERT_TRUE(this->component.isTimeSynced());
+    ASSERT_EQ(st.backupRegs[0U], Stm32RtcDriver::BACKUP_MAGIC);
+
+    st.failBackupWrite = true;
+    this->clearHistory();
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709254865U, 0U), Stm32::RtcStatus::HAL_ERROR);
+    ASSERT_FALSE(this->component.isTimeSynced());
+    ASSERT_EQ(st.backupRegs[0U], Stm32RtcDriver::BACKUP_MAGIC);
+    ASSERT_EQ(st.calendar.day, 29U);
+    ASSERT_EQ(st.calendar.hours, 0U);
+    ASSERT_EVENTS_RtcHalError_SIZE(1);
+    ASSERT_EVENTS_RtcHalError(0, Stm32::RtcHalOp::BACKUP_REG, Stm32RtcDriver::BACKUP_MAGIC);
+
+    st.failBackupWrite = false;
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Stm32::RtcStatus::OK);
+    ASSERT_TRUE(this->component.isTimeSynced());
     st.failSetDate = true;
     st.injectedHalStatus = 2U;
 
     this->clearHistory();
-    this->sendCmd_SET_TIME(TEST_INSTANCE_ID, 7U, 1709164800U, 0U);
+    this->sendCmd_SET_TIME(TEST_INSTANCE_ID, 7U, 1709254865U, 0U);
     ASSERT_CMD_RESPONSE_SIZE(1);
     ASSERT_CMD_RESPONSE(0, Stm32RtcDriverComponentBase::OPCODE_SET_TIME, 7U, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_TLM_HalErrorCount_SIZE(1);
-    ASSERT_TLM_HalErrorCount(0, 4U);
+    ASSERT_TLM_HalErrorCount(0, 5U);
+    ASSERT_FALSE(this->component.isTimeSynced());
+    ASSERT_EQ(st.backupRegs[0U], 0U);
+    ASSERT_TLM_TimeSynced_SIZE(1);
+    ASSERT_TLM_TimeSynced(0, false);
+    ASSERT_EQ(st.calendar.year, 2024U);
+    ASSERT_EQ(st.calendar.month, 2U);
+    ASSERT_EQ(st.calendar.day, 29U);
+    ASSERT_EQ(st.calendar.hours, 1U);
+    ASSERT_EQ(st.calendar.minutes, 1U);
+    ASSERT_EQ(st.calendar.seconds, 5U);
     ASSERT_EVENTS_SIZE(1);
     ASSERT_EVENTS_RtcHalError_SIZE(1);
-    ASSERT_EVENTS_RtcHalError(0, Drv::RtcHalOp::SET_DATE, 2U);
+    ASSERT_EVENTS_RtcHalError(0, Stm32::RtcHalOp::SET_DATE, 2U);
+
+    // 5. A marker that does not persist is reported as an error
+    st.failSetDate = false;
+    st.failBackupWrite = true;
+    this->clearHistory();
+    ASSERT_EQ(this->invoke_to_setTime(0, 1709164800U, 0U), Stm32::RtcStatus::HAL_ERROR);
+    ASSERT_FALSE(this->component.isTimeSynced());
+    ASSERT_EQ(st.backupRegs[0U], 0U);
+    ASSERT_TLM_TimeSynced_SIZE(1);
+    ASSERT_TLM_TimeSynced(0, false);
+    ASSERT_TLM_HalErrorCount_SIZE(1);
+    ASSERT_TLM_HalErrorCount(0, 6U);
+    ASSERT_EVENTS_RtcHalError_SIZE(1);
+    ASSERT_EVENTS_RtcHalError(0, Stm32::RtcHalOp::BACKUP_REG, 0U);
 }
 
-}  // namespace Drv
+}  // namespace Stm32

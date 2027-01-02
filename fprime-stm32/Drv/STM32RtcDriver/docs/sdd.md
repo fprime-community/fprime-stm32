@@ -1,8 +1,8 @@
-# Drv::Stm32RtcDriver Software Design Document
+# Stm32::Stm32RtcDriver Software Design Document
 
 ## 1. Introduction
 
-`Drv::Stm32RtcDriver` is a passive, family-portable STM32 hardware Real-Time Clock (RTC) driver and `Fw.Time` provider for bare-metal F´ deployments in `lib/fprime-stm32`. It wraps the ST HAL RTC peripheral (`HAL_RTC_*`) behind a hardware-independent boundary so the component compiles and runs host-native GTest unit tests without an ARM/CMSIS toolchain while targeting STM32H7 and STM32F4 MCUs.
+`Stm32::Stm32RtcDriver` is a passive, family-portable STM32 hardware Real-Time Clock (RTC) driver and `Fw.Time` provider for bare-metal F´ deployments in `lib/fprime-stm32`. It wraps the ST HAL RTC peripheral (`HAL_RTC_*`) behind a hardware-independent boundary so the component compiles and runs host-native GTest unit tests without an ARM/CMSIS toolchain while targeting STM32H7 and STM32F4 MCUs.
 
 ### 1.1 Scope & Role in Timing Architecture
 
@@ -22,7 +22,7 @@
 | **RTC-REQ-003** | The component shall support a configurable epoch offset (`EpochOffsetUnixSec`, defaulting to `0` for the Unix epoch `1970-01-01 00:00:00 UTC`) exposed as an F´ parameter so deployments can operate in Unix time or a mission/constellation epoch. |
 | **RTC-REQ-004** | The component shall compute sub-second microseconds from the STM32 RTC `SubSeconds` and `SecondFraction` registers using 64-bit integer arithmetic. |
 | **RTC-REQ-005** | The component shall allow synchronizing the RTC both programmatically from onboard components (`setTime` port) and manually from ground (`SET_TIME` command). |
-| **RTC-REQ-006** | The component shall detect whether the RTC survived a power cycle or reset via a configurable 32-bit STM32 RTC backup register (`RTC_BKP_DRx`) magic marker (`0xA5A55A5A`), reporting synchronized vs. unsynchronized state accordingly. |
+| **RTC-REQ-006** | The component shall use a configurable 32-bit STM32 RTC backup register (`RTC_BKP_DRx`) magic marker (`0xA5A55A5A`) to report whether time was previously synchronized. The marker alone does not establish that the clock continued to run. |
 | **RTC-REQ-007** | The component shall isolate all ST HAL calls into a replaceable hardware boundary (`Common` / `Real` / `Stub` split) so host unit tests run via `fprime-util check` with no `#ifdef BUILD_UT` in production code. |
 | **RTC-REQ-008** | The component shall resolve `&hrtc` via `Stm32Config.hpp` (`RTC_INSTANCE`) and assert on misconfiguration rather than caching file-static HAL pointers. |
 
@@ -38,7 +38,7 @@
 
 ```mermaid
 flowchart LR
-    Iridium["Onboard Time Source<br/>"] -->|setTime : Drv.RtcSetTime| RTC["Drv::Stm32RtcDriver<br/>(passive)"]
+    Iridium["Onboard Time Source<br/>"] -->|setTime : Stm32.RtcSetTime| RTC["Stm32::Stm32RtcDriver<br/>(passive)"]
     GDS["Ground / CmdDispatcher"] -->|SET_TIME / PRM_SET| RTC
     PrmDb["Svc.PrmDb"] <-->|EpochOffsetUnixSec| RTC
     RTC -->|timeGetPort : Fw.Time| Consumers["Deployment Components<br/>(Events, Tlm, CmdSequencer)"]
@@ -51,7 +51,7 @@ flowchart LR
 
 ### 3.2 Initialization (`open()`)
 
-The deployment topology must call `open()` during `configureTopology()` after `HAL_Init()`, clock initialization, and `MX_RTC_Init()`:
+The deployment topology must call `open()` after `HAL_Init()`, clock initialization, `MX_RTC_Init()`, and parameter loading:
 
 ```cpp
 Fw::Success open(
@@ -75,13 +75,28 @@ Fw::Success open(
   $$\text{useconds} = \frac{(\text{SecondFraction} - \text{SubSeconds}) \times 1{,}000{,}000}{\text{SecondFraction} + 1}$$
   If `SubSeconds > SecondFraction` (which can momentarily occur during RTC shift/calibration operations), `useconds` is clamped to `0`.
 
+> **WARNING:** Before the RTC reaches the configured epoch, seconds are clamped to zero while subseconds continue to
+> cycle; timestamps are not monotonic. A runtime epoch change or time update can also step time or change its
+> `TimeBase`. Deployments must coordinate these operations with time-dependent consumers and sequences; the time-step
+> policy requires design-owner approval.
+
 ### 3.4 VBAT Persistence & Boot Recovery
 
-Whenever time is successfully written, the driver writes the 32-bit magic value `0xA5A55A5A` into the configured `RTC_BKP_DRx` register.
+Before updating the RTC, the driver clears and verifies the configured `RTC_BKP_DRx` register. After a successful
+update it writes and verifies the 32-bit magic value `0xA5A55A5A`. A mismatch reports `HAL_ERROR` and leaves the driver
+unsynchronized. If marker clearing fails, the RTC update is not attempted.
 
 On startup, `open()` reads `RTC_BKP_DRx`:
 * **Marker present (`0xA5A55A5A`)**: `m_timeSynced` is set to `true`, `TimeSynced` telemetry is updated, `RtcRecoveredFromBackup` is emitted with the current UTC date/time, and `timeGetPort` immediately tags timestamps with the configured `timeBase`.
-* **Marker absent (cold boot / VBAT lost)**: `m_timeSynced` remains `false`, `RtcBackupLost` is emitted, and `timeGetPort` continues reading the running hardware RTC so timestamps advance monotonically, but tags `Fw::Time` with `TimeBase::TB_NONE` until synchronized via `setTime` or `SET_TIME`.
+* **Marker absent (cold boot / VBAT lost)**: `m_timeSynced` remains `false`, `RtcBackupLost` is emitted, and `timeGetPort` reads the hardware RTC tagged `TimeBase::TB_NONE` until synchronized via `setTime` or `SET_TIME`. The epoch-underflow and time-step limitations in §3.3 apply.
+
+> **WARNING:** The marker proves only that the backup register retained its value, not that the oscillator ran
+> continuously. An RTC clock source that is not powered by VBAT (such as LSI or HSE on STM32F4) can stop during
+> main-power loss while retaining the marker. Verify the board's clock and power configuration; resynchronize after
+> outages when continuous RTC operation is not guaranteed. The driver does not detect a stalled oscillator, and HAL
+> reads can return success for a stopped clock.
+> If clearing a stale marker fails, it can remain present across a reset; correct the backup-register fault before
+> trusting recovered time.
 
 ```mermaid
 sequenceDiagram
@@ -140,7 +155,7 @@ Following `lib/fprime-stm32` driver conventions, the implementation splits into 
 | Name | Direction | Kind | Type | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `timeGetPort` | Input | `sync` | `Fw.Time` | Standard F´ time provider port. |
-| `setTime` | Input | `sync` | `Drv.RtcSetTime` | Synchronous time update from onboard components. Returns `Drv.RtcStatus`. |
+| `setTime` | Input | `sync` | `Stm32.RtcSetTime` | Synchronous time update from onboard components. Returns `Stm32.RtcStatus`. |
 | `cmdIn` / `cmdRegOut` / `cmdResponseOut` | Standard | — | F´ Command | Command dispatch and response ports. |
 | `prmGetOut` / `prmSetOut` | Standard | — | F´ Param | Parameter database interface for `EpochOffsetUnixSec`. |
 | `logOut` / `logTextOut` | Standard | — | F´ Event | Event reporting ports. |
@@ -149,8 +164,8 @@ Following `lib/fprime-stm32` driver conventions, the implementation splits into 
 
 ### 4.2 Custom Types
 
-* **`Drv.RtcStatus` (`U8`)**: `OK = 0`, `NOT_INITIALIZED = 1`, `INVALID_TIME = 2`, `HAL_ERROR = 3`
-* **`Drv.RtcHalOp` (`U8`)**: `GET_TIME = 0`, `SET_TIME = 1`, `SET_DATE = 2`, `BACKUP_REG = 3`
+* **`Stm32.RtcStatus` (`U8`)**: `OK = 0`, `NOT_INITIALIZED = 1`, `INVALID_TIME = 2`, `HAL_ERROR = 3`
+* **`Stm32.RtcHalOp` (`U8`)**: `GET_TIME = 0`, `SET_TIME = 1`, `SET_DATE = 2`, `BACKUP_REG = 3`
 
 ### 4.3 Commands
 
@@ -182,7 +197,8 @@ Following `lib/fprime-stm32` driver conventions, the implementation splits into 
 | `RtcBackupLost` | `WARNING_HI` | — | Emitted in `open()` when backup marker is absent (cold boot / VBAT lost). |
 | `RtcTimeSet` | `ACTIVITY_LO` | `seconds, useconds` | Emitted after a successful `setTime` port call or `SET_TIME` command. |
 | `RtcInvalidTime` | `WARNING_HI` | `seconds, useconds` | Emitted when input `useconds >= 1,000,000` or resulting UTC date is outside `2000–2099`. |
-| `RtcHalError` | `WARNING_HI` | `op: RtcHalOp, halStatus: U32` | Emitted when an STM32 HAL RTC call returns non-`HAL_OK` in `open()`, `setTime` or `SET_TIME`. Read failures inside `timeGetPort` emit no event (§3.5); they only increment `HalErrorCount`. |
+| `RtcNotInitialized` | `WARNING_HI` | `seconds, useconds` | Emitted when `SET_TIME` is received before `open()`. |
+| `RtcHalError` | `WARNING_HI` | `op: RtcHalOp, halStatus: U32` | Emitted on a HAL error or backup-marker readback mismatch. For `BACKUP_REG`, `halStatus` is the actual register value. Read failures inside `timeGetPort` emit no event (§3.5); they only increment `HalErrorCount`. |
 
 ---
 
@@ -215,6 +231,8 @@ if (HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0) == 0xA5A55A5AU) {
 
 *(Match `RTC_BKP_DR0` to the `backupRegister` index passed to `open()`.)*
 
+For LSI or HSE, do not assume VBAT keeps the RTC clock running during a main-power outage; see §3.4.
+
 ### 5.3 Topology Wiring
 
 Replace `osTime` with `rtcDriver` in the deployment's `topology.fpp`:
@@ -235,7 +253,7 @@ Host-native GTest unit tests live in `fprime-stm32/Drv/STM32RtcDriver/test/ut/` 
 * **Epoch offset math**: Unix epoch (`0`) and non-zero mission epochs, including `utcUnixSec < EpochOffsetUnixSec` underflow clamping.
 * **Sub-second math**: `SubSeconds == SecondFraction` (`0 µs`), `SubSeconds == 0` (max sub-second), midpoint values, and `SubSeconds > SecondFraction` clamp.
 * **VBAT recovery**: `open()` with magic marker pre-populated vs. cleared, verifying `TimeBase` transition (`TB_NONE` → configured `timeBase`) and emitted events/telemetry.
-* **HAL fault injection**: Stub returning error on `hwGetTime` and on the time and date halves of `hwSetTimeDate`, verifying `RtcStatus::HAL_ERROR`, `HalErrorCount`, and `RtcHalError` events. Backup register write failures are not injectable.
+* **HAL fault injection**: Stub errors on `hwGetTime`, the time and date halves of `hwSetTimeDate`, and backup register writes verify `RtcStatus::HAL_ERROR`, `HalErrorCount`, and `RtcHalError` events.
 
 ---
 

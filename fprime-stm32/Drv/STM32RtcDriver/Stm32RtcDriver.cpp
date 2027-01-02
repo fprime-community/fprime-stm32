@@ -9,7 +9,7 @@
 #include "Fw/Types/Assert.hpp"
 #include "rtc.h"
 
-namespace Drv {
+namespace Stm32 {
 
 namespace {
 
@@ -113,4 +113,4 @@ void Stm32RtcDriver::hwWriteBackupReg(U32 backupRegister, U32 value) {
     HAL_RTCEx_BKUPWrite(halHandle, backupRegister, value);
 }
 
-}  // namespace Drv
+}  // namespace Stm32
